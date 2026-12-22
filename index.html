@@ -960,7 +960,7 @@ function buildVR(THREE){
       g.fillStyle = '#fff'; g.font = `900 64px ${FONT}`; g.fillText(r.title, w / 2, 210);
       g.font = `600 36px ${FONT}`; g.fillStyle = 'rgba(255,255,255,0.85)';
       r.body.forEach((line, i) => g.fillText(line, w / 2, 290 + i * 48));
-      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['PERFECT', r.perfects]];
+      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['MISTAKES', `${r.misses} / ${MISS_LIMIT}`]];
       stats.forEach(([lab, val], i) => {
         const x = 170 + i * 340;
         g.fillStyle = 'rgba(255,255,255,0.55)'; g.font = `800 28px ${FONT}`; g.fillText(lab, x, 425);
@@ -1053,11 +1053,14 @@ function buildVR(THREE){
       if (t < 0.5) alt(4, false);
       else { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false)); }
     } else if (li === 1){                            // Cross & Combo: 3-hit combos, cross punches, DUCK / SIDE
-      if (t < 0.4) alt(3, true);
-      else if (t < 0.7) q.push(single(startH(), true));
+      if (t < 0.25) alt(4, false);
+      else if (t < 0.45) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
+      else if (t < 0.7) alt(3, true);
+      else if (t < 0.85) q.push(single(startH(), true));
       else { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
     } else {                                         // Fever: double punches, fast bursts, DUCK -> punch follow-up
-      if (t < 0.25) q.push({ kind:'double' });
+      if (t < 0.2) q.push({ kind:'double' });
+      else if (t < 0.35) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
       else if (t < 0.5) alt(4, true);
       else if (t < 0.75){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
       else { alt(3, true); q.push(single(startH(), true)); }
@@ -1248,7 +1251,7 @@ function buildVR(THREE){
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = SND.trackLen() || ROUND; V3.failed = false;   // round lasts as long as your song
+    V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
     V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
@@ -1264,10 +1267,14 @@ function buildVR(THREE){
     const colorMap = { fire:'#FFE14D', mid:'#00F0FF', calm:'#b9ffd0' };
     V3.result = { badge:r.badge, title:r.title, body:r.body, color:colorMap[r.cls], score:V3.score.toLocaleString('ko-KR'),
       maxCombo:V3.maxCombo, acc, perfects:V3.perfects, relief:reliefIndex(acc, V3.maxCombo) };
+    V3.result.misses = V3.misses;
     if (fail){
       V3.failed = true;
-      V3.result.badge = 'GAME OVER'; V3.result.title = `${MISS_LIMIT}번 놓쳤어요`; V3.result.color = '#FF3B30';
+      V3.result.badge = 'GAME OVER'; V3.result.title = `실패 · ${MISS_LIMIT}회 실수`; V3.result.color = '#FF3B30';
       V3.result.body = ['다시 도전해서 노래 끝까지 버텨 보세요!'];
+    } else {
+      V3.result.badge = 'STAGE CLEAR'; V3.result.title = '완주 성공!'; V3.result.color = '#FFE14D';
+      V3.result.body = [`노래 끝까지 살아남았어요 · 실수 ${V3.misses} / ${MISS_LIMIT}`];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
   }
