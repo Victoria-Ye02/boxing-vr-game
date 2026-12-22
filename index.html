@@ -664,7 +664,7 @@ const LV3 = [
   { speed:4.6, steps:8, sec:0.9,  cross:0.42, barrier:0.14 },
   { speed:6.0, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
-const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.8;
+const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
@@ -1185,8 +1185,8 @@ function buildVR(THREE){
         if (t.hand === rec.hand){ if (d < sd){ sd = d; same = t; } }
         else if (d < od){ od = d; other = t; }
       }
-      if (same){ registerHit(same, rec); rec.cool = 0.3; }
-      else if (other){ registerWrong(rec); rec.cool = 0.3; }
+      if (same){ registerHit(same, rec); rec.cool = 0.12; }
+      else if (other){ registerWrong(rec); rec.cool = 0.12; }
     }
   }
 
@@ -1216,8 +1216,7 @@ function buildVR(THREE){
       // glove colour stays fixed; hit/miss feedback is a separate translucent overlay
       rec.mat.emissive.setHex(rec.baseCol);
       rec.mat.emissiveIntensity = 0.7;
-      rec.flashMat.color.setHex(rec.flash > 0 ? rec.flashCol : 0xffffff);
-      rec.flashMat.opacity = rec.flash > 0 ? 0.5 : 0;
+      rec.flashMat.opacity = 0;   // no colour change on the glove at all; feedback is text + sound
     }
   }
   function updatePreview(dt){
