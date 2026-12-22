@@ -19,6 +19,8 @@ boxing VR Game/
 - The 360° arena, targets, and `DUCK!` barriers are 3D. Punches are real swings: a glove moving fast enough through a target counts as a hit. Wrong hand = red flash + buzz + combo reset.
 - Three.js (r160) loads from unpkg in the background. If it cannot load, the 2D game still works.
 - **3D 미리보기 (맥북)** runs the same 3D scene in a desktop browser: the pointer moves the glove on its side of the screen, click-drag fast to swing, and hold S to duck. `Esc` returns to 2D.
+- `SIDE!` walls: move your head left or right (out of the centre) to pass. In 3D preview use A / D.
+- **Judge** (👁 button on the panel): widens the hit reach and shows 심판 buttons (타격 / 통과 / 실패) for a helper.
 - Music is synthesized live with Web Audio (kick, clap, hats, bass, arpeggio), 128 → 132 → 138 BPM by level. Use the on-panel ♪ Music, SFX, and 🔊/🔉 buttons.
 
 Hand-tracking is required for gloves. Devices without hand tracking can use the 2D mode.

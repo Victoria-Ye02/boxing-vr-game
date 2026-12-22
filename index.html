@@ -632,7 +632,8 @@ const LV3 = [
   { speed:4.6, steps:8, sec:0.9,  cross:0.42, barrier:0.14 },
   { speed:6.0, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
-const HIT_Z = -1.6, ZONE_MIN = -2.1, ZONE_MAX = -1.0, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 1.5;
+const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 1.5;
+const LANE_X = 0.55, WALL_CLEAR = 0.5, REACH = 0.55, REACH_JUDGE = 0.8;
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
 
@@ -671,7 +672,7 @@ function buildVR(THREE){
     const s = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 40), new THREE.MeshBasicMaterial({ color:0xbfe9ff }));
     s.position.set(x, 4.6, -12); scene.add(s);
   }
-  const lanePts = []; for (const x of [-0.9, 0, 0.9]) lanePts.push(x, 0.01, -22, x, 0.01, 0.5);
+  const lanePts = []; for (const x of [-LANE_X, 0, LANE_X]) lanePts.push(x, 0.01, -22, x, 0.01, 0.5);
   const laneGeo = new THREE.BufferGeometry(); laneGeo.setAttribute('position', new THREE.Float32BufferAttribute(lanePts, 3));
   scene.add(new THREE.LineSegments(laneGeo, new THREE.LineBasicMaterial({ color:0x7a5cff, transparent:true, opacity:0.5 })));
   const PN = 600, pp = new Float32Array(PN * 3);
@@ -783,7 +784,11 @@ function buildVR(THREE){
     music:  makeButton('♪ 음악 ON', -1.7, 1.25, -1.5, '#00F0FF', () => { SND.musicOn = !SND.musicOn; SND.apply(); refreshToggles(); }),
     sfx:    makeButton('SFX ON', -1.7, 0.95, -1.5, '#FF2A85', () => { SND.sfxOn = !SND.sfxOn; SND.apply(); refreshToggles(); }),
     volUp:  makeButton('🔊 +', 1.7, 1.25, -1.5, '#FFE14D', () => { SND.volume = Math.min(1, +(SND.volume + 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
-    volDn:  makeButton('🔉 −', 1.7, 0.95, -1.5, '#FFE14D', () => { SND.volume = Math.max(0, +(SND.volume - 0.1).toFixed(2)); SND.apply(); refreshToggles(); })
+    volDn:  makeButton('🔉 −', 1.7, 0.95, -1.5, '#FFE14D', () => { SND.volume = Math.max(0, +(SND.volume - 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
+    judge:  makeButton('👁 Judge OFF', -1.7, 0.65, -1.5, '#FFE14D', () => { V3.judge = !V3.judge; setButtons(V3.set); refreshToggles(); }),
+    jHit:   makeButton('심판 ✓ 타격', -0.62, 0.7, -1.2, '#00F0FF', () => judge3Hit()),
+    jDodge: makeButton('심판 ✓ 통과', 0, 0.7, -1.2, '#FFAA00', () => judge3Dodge()),
+    jMiss:  makeButton('심판 ✗ 실패', 0.62, 0.7, -1.2, '#FF3B30', () => judge3Miss())
   };
   function refreshToggles(){
     setBtnText(B.music, `♪ 음악 ${SND.musicOn ? 'ON' : 'OFF'}`);
@@ -792,13 +797,42 @@ function buildVR(THREE){
     setBtnText(B.volDn, `🔉 − ${Math.round(SND.volume * 100)}%`);
   }
   const SETS = {
-    menu:  [B.start, B.exit, B.music, B.sfx, B.volUp, B.volDn],
-    count: [B.music, B.sfx, B.volUp, B.volDn],
-    play:  [B.music, B.sfx, B.volUp, B.volDn],
-    end:   [B.again, B.next, B.exit, B.music, B.sfx, B.volUp, B.volDn]
+    menu:  [B.start, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge],
+    count: [B.music, B.sfx, B.volUp, B.volDn, B.judge],
+    play:  [B.music, B.sfx, B.volUp, B.volDn, B.judge],
+    end:   [B.again, B.next, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge]
   };
   function setButtons(set){
-    for (const k in B) B[k].mesh.visible = set.includes(B[k]);
+    V3.set = set;
+    const extra = (V3.state === 'play' && V3.judge) ? [B.jHit, B.jDodge, B.jMiss] : [];
+    const all = set.concat(extra);
+    for (const k in B) B[k].mesh.visible = all.includes(B[k]);
+  }
+  function judge3Hit(){
+    if (V3.state !== 'play') return;
+    const cand = V3.targets.filter(t => !t.dead && t.z >= ZONE_MIN && t.z <= ZONE_MAX + 0.3);
+    if (!cand.length) return;
+    cand.sort((a, b) => Math.abs(a.z - HIT_Z) - Math.abs(b.z - HIT_Z));
+    const t = cand[0];
+    V3.judgeUsed = true;
+    const pos = t.group.getWorldPosition(new THREE.Vector3());
+    registerHit(t, { hand:t.hand, pos, flash:0, flashCol:0 });
+  }
+  function judge3Miss(){
+    if (V3.state !== 'play') return;
+    const cand = V3.targets.filter(t => !t.dead);
+    if (!cand.length) return;
+    cand.sort((a, b) => b.z - a.z);
+    V3.judgeUsed = true;
+    missTarget(cand[0]);
+  }
+  function judge3Dodge(){
+    if (V3.state !== 'play') return;
+    const cand = V3.barriers.filter(b => !b.dead && !b.resolved && b.z >= -1.8);
+    if (!cand.length) return;
+    cand.sort((a, b) => b.z - a.z);
+    V3.judgeUsed = true;
+    resolveBarrier(cand[0], true);
   }
 
   const pCanvas = document.createElement('canvas'); pCanvas.width = 1360; pCanvas.height = 680;
@@ -852,12 +886,27 @@ function buildVR(THREE){
   const boxEdgeGeo = new THREE.EdgesGeometry(boxGeo);
   const faceGeo = new THREE.PlaneGeometry(0.4, 0.4);
   const barGeo = new THREE.PlaneGeometry(3.6, 0.56);
+  const wallGeo = new THREE.PlaneGeometry(1.0, 2.2);
+  const WALL_LABELS = ['좌 또는 우로!', '피하세요!'];
+  const wallCache = {};
+  function wallTex(label){
+    if (wallCache[label]) return wallCache[label];
+    return wallCache[label] = ctex(512, 1100, (g, w, h) => {
+      const gr = g.createLinearGradient(0, 0, 0, h);
+      gr.addColorStop(0, '#00F0FF'); gr.addColorStop(1, '#FF2A85');
+      g.fillStyle = gr; g.globalAlpha = 0.8; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `900 110px ${FONT}`; g.fillText('SIDE!', w / 2, 160);
+      g.font = `900 72px ${FONT}`; g.fillText(label, w / 2, h / 2);
+      g.font = `900 130px ${FONT}`; g.fillText('← →', w / 2, h - 170);
+    });
+  }
 
   const V3 = {
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], xr:false, active:false, duck:false, ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -868,7 +917,7 @@ function buildVR(THREE){
     const face = new THREE.Mesh(faceGeo, new THREE.MeshBasicMaterial({ map:labelTex(hand, label, cross), transparent:true }));
     face.position.z = 0.212;
     grp.add(body, edge, face);
-    grp.position.set(lane * 0.9, TARGET_Y, -18);
+    grp.position.set(lane * LANE_X, TARGET_Y, -18);
     scene.add(grp);
     V3.targets.push({ hand, cross, group:grp, z:-18, dead:false });
   }
@@ -876,10 +925,16 @@ function buildVR(THREE){
     const label = BARRIER_LABELS[rand(BARRIER_LABELS.length)];
     const mesh = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ map:barTex(label), transparent:true, side:THREE.DoubleSide }));
     mesh.position.set(0, BAR_Y, -18); scene.add(mesh);
-    V3.barriers.push({ mesh, z:-18, resolved:false, dead:false });
+    V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
+  }
+  function addWall(){
+    const label = WALL_LABELS[rand(WALL_LABELS.length)];
+    const mesh = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map:wallTex(label), transparent:true, side:THREE.DoubleSide }));
+    mesh.position.set(0, 1.1, -18); scene.add(mesh);
+    V3.barriers.push({ kind:'wall', mesh, z:-18, resolved:false, dead:false });
   }
   function spawnWave(L){
-    if (Math.random() < L.barrier){ addBarrier(); return; }
+    if (Math.random() < L.barrier){ if (Math.random() < 0.5) addBarrier(); else addWall(); return; }
     const lane = rand(3) - 1, cross = Math.random() < L.cross;
     let hand;
     if (lane === -1) hand = cross ? 'R' : 'L';
@@ -990,10 +1045,10 @@ function buildVR(THREE){
     SND.sfx.miss(); V3.bubble = 0.3;
     popupAt(p, 'MISS', '#9aa3c7', 0.2);
   }
-  function resolveBarrier(b){
+  function resolveBarrier(b, judged){
     b.resolved = true;
     const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-    const ducked = head.y < DUCK_H;
+    const ducked = judged || (b.kind === 'wall' ? Math.abs(head.x) > WALL_CLEAR : head.y < DUCK_H);
     if (ducked){
       const pts = Math.round(80 * (1 + Math.min(V3.combo, 20) * 0.05));
       V3.hits++; V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
@@ -1010,7 +1065,8 @@ function buildVR(THREE){
   function checkHits(gloves){
     for (const rec of gloves){
       if (rec.cool > 0 || !rec.has || rec.speed < SWING) continue;
-      let same = null, sd = 0.5, other = null, od = 0.5;
+      const reach = V3.judge ? REACH_JUDGE : REACH;
+      let same = null, sd = reach, other = null, od = reach;
       for (const t of V3.targets){
         if (t.dead || t.z < ZONE_MIN || t.z > ZONE_MAX) continue;
         const d = t.group.getWorldPosition(tmpB).distanceTo(rec.pos);
@@ -1052,6 +1108,7 @@ function buildVR(THREE){
   function updatePreview(dt){
     const duckTarget = V3.duck ? 1.0 : 1.6;
     camera.position.y += (duckTarget - camera.position.y) * Math.min(1, dt * 12);
+    camera.position.x += (V3.lean * 0.8 - camera.position.x) * Math.min(1, dt * 8);
     if (!V3.ptr.valid) return;
     const side = V3.ptr.nx < 0 ? 'L' : 'R';
     const other = side === 'L' ? 'R' : 'L';
@@ -1126,13 +1183,13 @@ function buildVR(THREE){
         for (const t of V3.targets){
           if (t.dead) continue;
           t.z += L.speed * gdt; t.group.position.z = t.z;
-          if (t.z > -0.7) missTarget(t);
+          if (t.z > -0.4) missTarget(t);
         }
         for (const b of V3.barriers){
           if (b.dead) continue;
           b.z += L.speed * gdt; b.mesh.position.z = b.z;
           if (!b.resolved && b.z >= HIT_Z) resolveBarrier(b);
-          if (b.z > -0.2) removeBarrier(b);
+          if (b.z > 0.2) removeBarrier(b);
         }
         V3.targets = V3.targets.filter(t => !t.dead);
         V3.barriers = V3.barriers.filter(b => !b.dead);
@@ -1172,10 +1229,13 @@ function buildVR(THREE){
     if (e.key === 'Escape') exitVR();
     const k = e.key.toLowerCase();
     if (k === 's' || e.key === 'ArrowDown') V3.duck = true;
+    if (k === 'a' || e.key === 'ArrowLeft') V3.lean = -1;
+    if (k === 'd' || e.key === 'ArrowRight') V3.lean = 1;
   });
   addEventListener('keyup', e => {
     const k = e.key.toLowerCase();
     if (k === 's' || e.key === 'ArrowDown') V3.duck = false;
+    if (k === 'a' || e.key === 'ArrowLeft' || k === 'd' || e.key === 'ArrowRight') V3.lean = 0;
   });
   addEventListener('resize', () => {
     renderer.setSize(innerWidth, innerHeight);
