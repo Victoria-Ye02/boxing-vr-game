@@ -300,7 +300,7 @@ const SND = (() => {
   function playTrack(){
     if (!fileBuf) return;
     stopTrack();
-    fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = false;   // play the song once, no repeat
+    fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = true;
     fileSrc.connect(fileBus); fileSrc.start(0);
   }
   function stopTrack(){
@@ -1262,7 +1262,7 @@ function buildVR(THREE){
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = 155; V3.failed = false;   // every round is 2:35; 25 misses ends it early
+    V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
     V3.nextObs = 6; V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
@@ -1289,14 +1289,14 @@ function buildVR(THREE){
       SND.sfx.fanfare();
       // confetti / neon bursts in front of the player
       const cols = [0x00f0ff, 0xff2a85, 0xffe14d, 0x7CFF6B];
-      for (let i = 0; i < 14; i++){                              // fireworks: bursts at random spots in front of you
+      for (let i = 0; i < 8; i++){
         setTimeout(() => {
           if (V3.state !== 'end') return;
-          const pos = new THREE.Vector3((Math.random() - 0.5) * 2.6, 1.2 + Math.random() * 1.2, -1.3 - Math.random() * 0.7);
-          burst(pos, cols[i % cols.length], 90);
-        }, i * 320);
+          const pos = new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.6 + Math.random() * 0.8, -1.4 - Math.random() * 0.6);
+          burst(pos, cols[i % cols.length], 70);
+        }, i * 260);
       }
-      V3.result.badge = `Rank ${V3.result.rank} · 완주 성공`; V3.result.title = '🏆 WINNER! 🏆'; V3.result.color = '#FFE14D';
+      V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = `Rank ${V3.result.rank}`; V3.result.color = '#FFE14D';
       V3.result.body = [`실수 ${V3.misses} / ${MISS_LIMIT} · 노래 끝까지 살아남았어요`];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
