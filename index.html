@@ -1327,11 +1327,8 @@ function buildVR(THREE){
       if (V3.pairs[t.pair] === 2){ V3.score += 250; popupAt(new THREE.Vector3(0, 2.0, -2.0), 'DOUBLE! +250', '#FFE14D', 0.3); }
     }
   }
-  function registerWrong(rec, t){
+  function registerWrong(rec){
     V3.misses++; V3.combo = 0;
-    removeTarget(t);
-    shatter(t.group.position.clone(), COL3[t.hand]);
-    SND.sfx.shatter();
     rec.flash = 0.25; rec.flashCol = 0xff0000;
     V3.bubble = 0.5;
     SND.sfx.buzz();
@@ -1382,10 +1379,10 @@ function buildVR(THREE){
         const z0 = t.prevZ === undefined ? t.z : t.prevZ;
         const d = sweptDist(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z);
         if (t.hand === rec.hand){ if (d < sd){ sd = d; same = t; } }
-        else if (d < od){ od = d; other = t; }
+        else if (!t.wronged && d < od){ od = d; other = t; }
       }
       if (same){ registerHit(same, rec); rec.cool = 0.06; }
-      else if (other){ registerWrong(rec, other); rec.cool = 0.06; }
+      else if (other){ other.wronged = true; registerWrong(rec); rec.cool = 0.06; }   // wrong colour: stays whole, counted once
     }
   }
 
