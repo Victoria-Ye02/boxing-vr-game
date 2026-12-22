@@ -300,7 +300,7 @@ const SND = (() => {
   function playTrack(){
     if (!fileBuf) return;
     stopTrack();
-    fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = true;
+    fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = false;   // song plays once
     fileSrc.connect(fileBus); fileSrc.start(0);
   }
   function stopTrack(){
@@ -1262,7 +1262,7 @@ function buildVR(THREE){
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
+    V3.round = SND.trackLen() || 155; V3.failed = false;   // round = song length: game ends when the song ends
     V3.nextObs = 6; V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
@@ -1296,7 +1296,7 @@ function buildVR(THREE){
           burst(pos, cols[i % cols.length], 70);
         }, i * 260);
       }
-      V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = `Rank ${V3.result.rank}`; V3.result.color = '#FFE14D';
+      V3.result.badge = `Rank ${V3.result.rank} · 완주 성공`; V3.result.title = '🏆 WINNER! 🏆'; V3.result.color = '#FFE14D';
       V3.result.body = [`실수 ${V3.misses} / ${MISS_LIMIT} · 노래 끝까지 살아남았어요`];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
