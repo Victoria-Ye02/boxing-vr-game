@@ -286,10 +286,6 @@ const SND = (() => {
     s.start(t, Math.random() * 0.4, dur + 0.05);
   }
 
-  // Optional real track: put your own copy at music/she-so-bad.mp3 (next to index.html).
-  // If the file is missing, the built-in synth music plays instead.
-  const FILE_MUSIC = 'music/she-so-bad.mp3';
-  const fileMusic = { el:null, failed:false, playing:false };
   const M = {
     muted:false, volume:0.8, musicOn:true, sfxOn:true,
     music:{ on:false, level:0, bpm:BPMS[0], abs:0, nextT:0, timer:null },
@@ -305,15 +301,13 @@ const SND = (() => {
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       M.apply();
-      M.primeFile();
       return true;
     },
     apply(){
       if (!ctx) return;
       const t = ctx.currentTime;
       master.gain.setTargetAtTime(M.muted ? 0 : M.volume, t, 0.03);
-      musicBus.gain.setTargetAtTime(M.musicOn && !fileMusic.playing ? 0.45 : 0, t, 0.03);
-      if (fileMusic.el){ fileMusic.el.muted = M.muted || !M.musicOn; fileMusic.el.volume = Math.min(1, M.volume * 0.7); }
+      musicBus.gain.setTargetAtTime(M.musicOn ? 0.45 : 0, t, 0.03);
       sfxBus.gain.setTargetAtTime(M.sfxOn ? 0.9 : 0, t, 0.03);
     },
     setMuted(m){ M.muted = m; M.apply(); },
@@ -322,24 +316,10 @@ const SND = (() => {
       if (!ctx) return;
       const m = M.music; if (m.on) return;
       m.on = true; m.abs = 0; m.nextT = ctx.currentTime + 0.1;
+      if (ctx.state === 'suspended') ctx.resume();   // iOS/visionOS can suspend the context
       m.timer = setInterval(tick, 25);
-      if (fileMusic.el && !fileMusic.failed){
-        const el = fileMusic.el; el.currentTime = 0; el.muted = M.muted || !M.musicOn;
-        el.play().then(() => { fileMusic.playing = true; M.apply(); }).catch(() => { fileMusic.playing = false; M.apply(); });
-      }
     },
-    stopMusic(){
-      const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null;
-      if (fileMusic.el){ fileMusic.el.pause(); fileMusic.playing = false; M.apply(); }
-    },
-    // unlock the audio element during a user tap so it can play later
-    primeFile(){
-      if (fileMusic.el || fileMusic.failed) return;
-      const el = new Audio(FILE_MUSIC); el.loop = true; el.preload = 'auto';
-      el.onerror = () => { fileMusic.failed = true; fileMusic.el = null; };
-      fileMusic.el = el; el.muted = true;
-      el.play().then(() => { el.pause(); el.muted = false; }).catch(() => {});
-    },
+    stopMusic(){ const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null; },
     sfx: {
       punch(perfect){
         if (!ctx) return; const t = ctx.currentTime;
@@ -829,11 +809,13 @@ function buildVR(THREE){
   const SETS = {
     menu:  [B.start, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge],
     count: [B.music, B.sfx, B.volUp, B.volDn, B.judge],
-    play:  [B.music, B.sfx, B.volUp, B.volDn, B.judge],
+    play:  [B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge],
     end:   [B.again, B.next, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge]
   };
   function setButtons(set){
     V3.set = set;
+    // during play, Exit moves to a low-right corner so it never sits in the punch zone
+    if (B.exit) B.exit.mesh.position.set(...(V3.state === 'play' ? [1.5, 0.55, -1.2] : [0, 0.7, -1.0]));
     const extra = (V3.state === 'play' && V3.judge) ? [B.jHit, B.jDodge, B.jMiss] : [];
     const all = set.concat(extra);
     for (const k in B) B[k].mesh.visible = all.includes(B[k]);
