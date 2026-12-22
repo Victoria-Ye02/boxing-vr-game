@@ -1265,7 +1265,7 @@ function buildVR(THREE){
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = SND.trackLen() || 155; V3.failed = false;   // round = song length: game ends when the song ends
+    V3.round = 150; V3.failed = false;   // 2:30 round: the song stops and the game ends together
     V3.nextObs = 6; V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
