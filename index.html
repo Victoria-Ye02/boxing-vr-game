@@ -1082,9 +1082,7 @@ function buildVR(THREE){
   }
   // one spawn slot = one beat-step of the level's cadence; gap ≈ 0.8 s of clear space
   function slotGap(L){
-    const bpm = SND.music.on ? SND.music.bpm : 0;
-    const slotSec = bpm ? L.steps * 60 / bpm / 4 : L.sec;
-    return Math.max(1, Math.ceil(0.8 / slotSec));
+    return Math.max(1, Math.ceil(0.8 / L.sec));
   }
   function spawnWave(L){
     V3.slot++;
@@ -1265,7 +1263,7 @@ function buildVR(THREE){
   function toPlay(){
     V3.state = 'play'; clearObjects();
     V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
-    V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
+    V3.nextObs = 6; V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
@@ -1521,13 +1519,15 @@ function buildVR(THREE){
       else {
         const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
-        const L = LV3[li];
-        if (SND.music.on){
-          const k = Math.floor(SND.music.abs / L.steps);
-          if (k !== V3.lastK){ V3.lastK = k; spawnWave(L); }
-        } else {
-          V3.spawnAcc += gdt;
-          if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
+        // smooth ramp across the whole song: speed 3.4 → 6.0 m/s, spawn gap 1.0 → 0.45 s
+        const pr = V3.t / V3.round;
+        const L = { speed: 3.4 + 2.6 * pr, steps: LV3[li].steps, sec: 1.0 - 0.55 * pr, cross: LV3[li].cross, barrier: LV3[li].barrier };
+        V3.spawnAcc += gdt;
+        if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
+        // a DUCK! or side-dodge wall every 8 s easing to every 4 s (queued, so spacing rules still apply)
+        if (V3.t >= V3.nextObs){
+          V3.nextObs = V3.t + (8 - 4 * pr) * (0.85 + Math.random() * 0.3);
+          V3.queue.unshift({ kind: Math.random() < 0.5 ? 'duck' : 'side' });
         }
         for (const t of V3.targets){
           if (t.dead) continue;
