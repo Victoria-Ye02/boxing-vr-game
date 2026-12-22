@@ -1522,9 +1522,9 @@ function buildVR(THREE){
       else {
         const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
-        // smooth ramp across the whole song: speed 3.4 → 6.0 m/s, spawn gap 1.0 → 0.45 s
+        // level 1 ramps gently (unchanged); level 2 is 2x as fast with more blocks; level 3 is 3x as fast
         const pr = V3.t / V3.round;
-        const L = { speed: 3.4 + 2.6 * pr, steps: LV3[li].steps, sec: 1.0 - 0.55 * pr, cross: LV3[li].cross, barrier: LV3[li].barrier };
+        const L = { speed: li === 0 ? 3.4 + 2.6 * pr : (li === 1 ? 7.2 : 10.8), steps: LV3[li].steps, sec: li === 0 ? 1.0 - 0.55 * pr : (li === 1 ? 0.45 : 0.36), cross: LV3[li].cross, barrier: LV3[li].barrier };
         V3.spawnAcc += gdt;
         if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
         // a DUCK! or side-dodge wall every 8 s easing to every 4 s (queued, so spacing rules still apply)
