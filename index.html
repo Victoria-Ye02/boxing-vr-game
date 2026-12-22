@@ -1360,32 +1360,38 @@ function buildVR(THREE){
     }
   }
 
-  // hit radius from the fist (knuckle) centre; judge mode is a bit more forgiving
-  const HIT_R = 0.48, HIT_R_JUDGE = 0.7;
-  // exact closest approach between the glove's path (prev -> now) and a target's path over one frame
-  function sweptDist(g0, g1, tx, ty, z0, z1){
-    const ax = g0.x - tx, ay = g0.y - ty, az = g0.z - z0;
-    const dx = (g1.x - g0.x), dy = (g1.y - g0.y), dz = (g1.z - g0.z) - (z1 - z0);
-    const len = dx * dx + dy * dy + dz * dz;
-    const k = len > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy + az * dz) / len)) : 0;
-    return Math.hypot(ax + dx * k, ay + dy * k, az + dz * k);
+  // how close the glove centre must come to the block's SURFACE to count as touching; judge mode is more forgiving
+  const HIT_R = 0.17, HIT_R_JUDGE = 0.3, BOX_HALF = 0.21;
+  // smallest gap between the glove and the block's surface during this frame (both may be moving)
+  function touchGap(g0, g1, tx, ty, z0, z1){
+    const move = Math.hypot(g1.x - g0.x, g1.y - g0.y, (g1.z - g0.z) - (z1 - z0));
+    const steps = Math.min(40, Math.max(1, Math.ceil(move / 0.05)));
+    let best = 1e9;
+    for (let k = 0; k <= steps; k++){
+      const s = k / steps;
+      const dx = Math.max(0, Math.abs(g0.x + (g1.x - g0.x) * s - tx) - BOX_HALF);
+      const dy = Math.max(0, Math.abs(g0.y + (g1.y - g0.y) * s - ty) - BOX_HALF);
+      const dz = Math.max(0, Math.abs(g0.z + (g1.z - g0.z) * s - (z0 + (z1 - z0) * s)) - BOX_HALF);
+      best = Math.min(best, Math.hypot(dx, dy, dz));
+    }
+    return best;
   }
   function checkHits(gloves){
     const R = V3.judge ? HIT_R_JUDGE : HIT_R;
-    // each block is decided by the ONE glove closest to it, so the other hand hanging nearby cannot break it
+    const now = performance.now();
     for (const t of V3.targets.slice()){
-      if (t.dead || t.wronged) continue;   // touched by the wrong colour: it stays whole
+      if (t.dead) continue;
       const z0 = t.prevZ === undefined ? t.z : t.prevZ;
-      let near = null, nd = R;
+      let same = null, wrong = null;
       for (const rec of gloves){
         if (!rec.has) continue;
-        const d = sweptDist(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z);
-        if (d < nd){ nd = d; near = rec; }
+        if (touchGap(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z) > R) continue;
+        if (rec.hand === t.hand) same = rec; else wrong = rec;
       }
-      if (!near || near.cool > 0) continue;
-      if (t.hand === near.hand) registerHit(t, near);
-      else { t.wronged = true; registerWrong(near); }
-      near.cool = 0.06;
+      // matching colour touching -> break. Right after a wrong-colour touch it is ignored for 0.3 s,
+      // so the other fist does not smash the block you just touched with the wrong one.
+      if (same && !(t.lockUntil > now)){ registerHit(t, same); }
+      else if (wrong && !same && !t.wronged){ t.wronged = true; t.lockUntil = now + 300; registerWrong(wrong); }
     }
   }
 
@@ -1412,7 +1418,7 @@ function buildVR(THREE){
   function updateGloves(gloves, dt){
     for (const rec of gloves){
       rec.prev.copy(rec.pos);                       // last frame's position (pos still holds it here)
-      rec.anchor.getWorldPosition(rec.pos);
+      rec.group.children[0].getWorldPosition(rec.pos);   // centre of the visible glove, not the hand joint
       if (rec.has && dt > 0) rec.speed = rec.pos.distanceTo(rec.prev) / dt;
       rec.has = true;
       rec.cool = Math.max(0, rec.cool - dt);
