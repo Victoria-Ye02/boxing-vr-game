@@ -286,6 +286,10 @@ const SND = (() => {
     s.start(t, Math.random() * 0.4, dur + 0.05);
   }
 
+  // Optional real track: put your own copy at music/she-so-bad.mp3 (next to index.html).
+  // If the file is missing, the built-in synth music plays instead.
+  const FILE_MUSIC = 'music/she-so-bad.mp3';
+  const fileMusic = { el:null, failed:false, playing:false };
   const M = {
     muted:false, volume:0.8, musicOn:true, sfxOn:true,
     music:{ on:false, level:0, bpm:BPMS[0], abs:0, nextT:0, timer:null },
@@ -301,13 +305,15 @@ const SND = (() => {
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       M.apply();
+      M.primeFile();
       return true;
     },
     apply(){
       if (!ctx) return;
       const t = ctx.currentTime;
       master.gain.setTargetAtTime(M.muted ? 0 : M.volume, t, 0.03);
-      musicBus.gain.setTargetAtTime(M.musicOn ? 0.45 : 0, t, 0.03);
+      musicBus.gain.setTargetAtTime(M.musicOn && !fileMusic.playing ? 0.45 : 0, t, 0.03);
+      if (fileMusic.el){ fileMusic.el.muted = M.muted || !M.musicOn; fileMusic.el.volume = Math.min(1, M.volume * 0.7); }
       sfxBus.gain.setTargetAtTime(M.sfxOn ? 0.9 : 0, t, 0.03);
     },
     setMuted(m){ M.muted = m; M.apply(); },
@@ -317,8 +323,23 @@ const SND = (() => {
       const m = M.music; if (m.on) return;
       m.on = true; m.abs = 0; m.nextT = ctx.currentTime + 0.1;
       m.timer = setInterval(tick, 25);
+      if (fileMusic.el && !fileMusic.failed){
+        const el = fileMusic.el; el.currentTime = 0; el.muted = M.muted || !M.musicOn;
+        el.play().then(() => { fileMusic.playing = true; M.apply(); }).catch(() => { fileMusic.playing = false; M.apply(); });
+      }
     },
-    stopMusic(){ const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null; },
+    stopMusic(){
+      const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null;
+      if (fileMusic.el){ fileMusic.el.pause(); fileMusic.playing = false; M.apply(); }
+    },
+    // unlock the audio element during a user tap so it can play later
+    primeFile(){
+      if (fileMusic.el || fileMusic.failed) return;
+      const el = new Audio(FILE_MUSIC); el.loop = true; el.preload = 'auto';
+      el.onerror = () => { fileMusic.failed = true; fileMusic.el = null; };
+      fileMusic.el = el; el.muted = true;
+      el.play().then(() => { el.pause(); el.muted = false; }).catch(() => {});
+    },
     sfx: {
       punch(perfect){
         if (!ctx) return; const t = ctx.currentTime;
@@ -337,7 +358,13 @@ const SND = (() => {
         osc('square', 90, t, 0.4, 0.4, sfxBus, 40);
         noiseHit(t, 0.2, 0.5, sfxBus, 'lowpass', 300);
       },
-      buzz(){ if (ctx) osc('sawtooth', 140, ctx.currentTime, 0.3, 0.3, sfxBus, 70, 'lowpass', 900); }
+      buzz(){ if (ctx) osc('sawtooth', 140, ctx.currentTime, 0.3, 0.3, sfxBus, 70, 'lowpass', 900); },
+      shatter(){
+        if (!ctx) return; const t = ctx.currentTime;
+        noiseHit(t, 0.35, 0.7, sfxBus, 'highpass', 2500);
+        osc('triangle', 2600, t, 0.3, 0.35, sfxBus, 900);
+        osc('sine', 1800, t + 0.04, 0.25, 0.2, sfxBus, 700);
+      }
     }
   };
 
@@ -633,7 +660,7 @@ const LV3 = [
   { speed:6.0, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 1.5;
-const LANE_X = 0.55, WALL_CLEAR = 0.3, REACH = 0.55, REACH_JUDGE = 0.8;
+const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.55, REACH_JUDGE = 0.8;
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
 
@@ -913,7 +940,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -934,14 +961,20 @@ function buildVR(THREE){
     mesh.position.set(0, BAR_Y, -18); scene.add(mesh);
     V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
   }
-  function addWall(){
-    const label = WALL_LABELS[rand(WALL_LABELS.length)];
-    const mesh = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map:wallTex(label), transparent:true, side:THREE.DoubleSide }));
-    mesh.position.set(0, 1.2, -18); scene.add(mesh);
-    V3.barriers.push({ kind:'wall', mesh, z:-18, resolved:false, dead:false });
+  // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
+  const sideGeo = new THREE.BoxGeometry(0.7, 0.7, 0.7);
+  const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
+  function addSide(){
+    const lane = rand(3) - 1;
+    const grp = new THREE.Group();
+    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
+    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
+    grp.position.set(lane * LANE_X, 1.3, -18);
+    scene.add(grp);
+    V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
   }
   function spawnWave(L){
-    if (Math.random() < L.barrier){ if (Math.random() < 0.5) addBarrier(); else addWall(); return; }
+    if (Math.random() < L.barrier){ if (Math.random() < 0.5) addBarrier(); else addSide(); return; }
     const lane = rand(3) - 1, cross = Math.random() < L.cross;
     let hand;
     if (lane === -1) hand = cross ? 'R' : 'L';
@@ -986,8 +1019,62 @@ function buildVR(THREE){
     for (const b of V3.barriers) scene.remove(b.mesh);
     for (const p of V3.popups){ scene.remove(p.s); p.s.material.map.dispose(); p.s.material.dispose(); }
     for (const s of V3.sparks){ scene.remove(s.p); s.p.geometry.dispose(); s.p.material.dispose(); }
-    V3.targets = []; V3.barriers = []; V3.popups = []; V3.sparks = [];
+    for (const s of V3.shards){ scene.remove(s.m); s.m.material.dispose(); }
+    V3.targets = []; V3.barriers = []; V3.popups = []; V3.sparks = []; V3.shards = [];
     V3.bubble = 0;
+  }
+
+  /* ---- shatter shards (a hit target breaks apart) ---- */
+  const shardGeo = new THREE.BoxGeometry(0.09, 0.09, 0.03);
+  function shatter(pos, color){
+    for (let i = 0; i < 12; i++){
+      const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:1, depthWrite:false }));
+      m.position.copy(pos);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() * 0.6 + 0.2).normalize().multiplyScalar(1.5 + Math.random() * 2.5);
+      scene.add(m);
+      V3.shards.push({ m, v, spin:new THREE.Vector3(Math.random() * 8 - 4, Math.random() * 8 - 4, Math.random() * 8 - 4), life:0, max:0.8 });
+    }
+  }
+  function updateShards(dt){
+    V3.shards = V3.shards.filter(s => {
+      s.life += dt;
+      if (s.life < s.max){
+        s.v.y -= 6 * dt;
+        s.m.position.addScaledVector(s.v, dt);
+        s.m.rotation.x += s.spin.x * dt; s.m.rotation.y += s.spin.y * dt; s.m.rotation.z += s.spin.z * dt;
+        s.m.material.opacity = 1 - s.life / s.max;
+        return true;
+      }
+      scene.remove(s.m); s.m.material.dispose(); return false;
+    });
+  }
+
+  /* ---- aim line from pinch point / glove to the nearest menu button ---- */
+  const rayTgt = new THREE.Vector3();
+  const rayLines = [0, 1].map(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
+    const ln = new THREE.Line(geo, new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.8, depthTest:false }));
+    ln.visible = false; ln.renderOrder = 997; ln.frustumCulled = false; scene.add(ln); return ln;
+  });
+  function updateRays(gloves){
+    for (let i = 0; i < 2; i++){
+      const ln = rayLines[i], cur = pinchCursors[i], rec = gloves[i];
+      const o = cur.visible ? cur.position : (rec ? rec.pos : null);
+      let target = null, bd = 1.2;
+      if (o) for (const k in B){
+        const b = B[k];
+        if (!b.mesh.visible) continue;
+        const d = o.distanceTo(b.mesh.getWorldPosition(tmpB));
+        if (d < bd){ bd = d; target = b; }
+      }
+      if (!target){ ln.visible = false; continue; }
+      target.mesh.getWorldPosition(rayTgt);
+      const a = ln.geometry.attributes.position.array;
+      a[0] = o.x; a[1] = o.y; a[2] = o.z; a[3] = rayTgt.x; a[4] = rayTgt.y; a[5] = rayTgt.z;
+      ln.geometry.attributes.position.needsUpdate = true;
+      ln.visible = true;
+    }
   }
 
   /* ---- state machine ---- */
@@ -1026,10 +1113,12 @@ function buildVR(THREE){
     V3.hits++; if (perfect) V3.perfects++;
     V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
     removeTarget(t);
-    burst(rec.pos, COL3[t.hand], perfect ? 50 : 30);
+    shatter(t.group.position.clone(), COL3[t.hand]);
+    burst(rec.pos, COL3[t.hand], perfect ? 30 : 18);
     rec.flash = 0.15; rec.flashCol = 0xffffff;
     V3.hitStop = 0.06;
     SND.sfx.punch(perfect);
+    SND.sfx.shatter();
     const p = rec.pos.clone(); p.y += 0.2;
     popupAt(p, t.cross ? `+${pts} CROSS!` : (perfect ? `PERFECT! +${pts}` : `+${pts}`), CSS3[t.hand], 0.22);
     if (V3.combo % 5 === 0){
@@ -1055,7 +1144,7 @@ function buildVR(THREE){
   function resolveBarrier(b, judged){
     b.resolved = true;
     const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-    const ducked = judged || (b.kind === 'wall' ? Math.abs(head.x) > WALL_CLEAR : head.y < DUCK_H);
+    const ducked = judged || (b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H);
     if (ducked){
       const pts = Math.round(80 * (1 + Math.min(V3.combo, 20) * 0.05));
       V3.hits++; V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
@@ -1118,7 +1207,7 @@ function buildVR(THREE){
   function updatePreview(dt){
     const duckTarget = V3.duck ? 1.0 : 1.6;
     camera.position.y += (duckTarget - camera.position.y) * Math.min(1, dt * 12);
-    camera.position.x += (V3.lean * 0.8 - camera.position.x) * Math.min(1, dt * 8);
+    camera.position.x += (V3.lean * 1.0 - camera.position.x) * Math.min(1, dt * 8);
     if (!V3.ptr.valid) return;
     const side = V3.ptr.nx < 0 ? 'L' : 'R';
     const other = side === 'L' ? 'R' : 'L';
@@ -1273,6 +1362,8 @@ function buildVR(THREE){
     update(dt, gloves);
     updateButtons(gloves, dt);
     updatePinch();
+    updateRays(gloves);
+    updateShards(dt);
     updateScene(dt);
     renderer.render(scene, camera);
   }
