@@ -860,11 +860,20 @@ function buildVR(THREE){
     g.strokeStyle = 'rgba(0,240,255,0.7)'; g.lineWidth = 6; g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
     if (V3.state === 'menu'){
-      g.font = `900 104px ${FONT}`; g.fillText('NURSE PUNCH PARTY', w / 2, 150);
-      g.font = `700 48px ${FONT}`; g.fillText('간호학과 · 과제 · 실습 · 시험을 날려버려요!', w / 2, 270);
-      g.fillStyle = '#FFE14D'; g.font = `800 42px ${FONT}`; g.fillText('엄지+검지를 붙여(핀치) START 누르기 · 또는 글러브로 치기', w / 2, 380);
-      g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `600 34px ${FONT}`;
-      g.fillText('60초 · 교차 펀치 · DUCK! 레이저 · Music / SFX는 아래 버튼', w / 2, 480);
+      g.font = `900 92px ${FONT}`; g.fillStyle = '#fff'; g.fillText('NURSE PUNCH PARTY · 방법', w / 2, 110);
+      const steps = [
+        ['1', '엄지+검지를 붙여 START 누르기', '#00F0FF'],
+        ['2', '파란 블록은 왼손, 분홍 블록은 오른손으로 치기', '#FF2A85'],
+        ['3', '주황 상자는 머리를 옆으로 옮겨 피하기', '#FF6A00'],
+        ['4', 'DUCK! 바는 머리를 낮춰서 피하기 (S 키 · 미리보기)', '#FFAA00'],
+        ['5', '60초 동안 점수 얻기 · 나가기: 오른쪽 아래 Exit (또는 Esc)', '#FFE14D']
+      ];
+      steps.forEach(([n, txt, col], i) => {
+        const y = 240 + i * 84;
+        g.fillStyle = col; g.beginPath(); g.arc(150, y, 34, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#05060d'; g.font = `900 40px ${FONT}`; g.fillText(n, 150, y + 2);
+        g.fillStyle = '#fff'; g.font = `700 40px ${FONT}`; g.textAlign = 'left'; g.fillText(txt, 215, y); g.textAlign = 'center';
+      });
     } else if (V3.state === 'count'){
       g.font = `900 320px ${FONT}`; g.fillStyle = '#fff'; g.fillText(V3.countText, w / 2, h / 2 + 20);
     } else if (V3.state === 'play'){
