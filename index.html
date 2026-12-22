@@ -663,9 +663,9 @@ function update2D(dt){
 const LV3 = [
   { speed:3.2, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
   { speed:4.6, steps:8, sec:0.9,  cross:0.42, barrier:0.14 },
-  { speed:6.0, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
+  { speed:5.2, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
-const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
+const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
 const MISS_LIMIT = 25;   // 25 misses = game over; otherwise the round runs until the song ends
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
@@ -1275,44 +1275,63 @@ function buildVR(THREE){
     }
   }
 
+  // hit radius from the fist (knuckle) centre; judge mode is a bit more forgiving
+  const HIT_R = 0.48, HIT_R_JUDGE = 0.7;
+  // closest approach between the glove's path (prev -> now) and a target's path, sampled at 4 points
+  function sweptDist(g0, g1, tx, ty, z0, z1){
+    let best = 1e9;
+    for (let k = 0; k <= 3; k++){
+      const s = k / 3;
+      const gx = g0.x + (g1.x - g0.x) * s, gy = g0.y + (g1.y - g0.y) * s, gz = g0.z + (g1.z - g0.z) * s;
+      const tz = z0 + (z1 - z0) * s;
+      const d = Math.hypot(gx - tx, gy - ty, gz - tz);
+      if (d < best) best = d;
+    }
+    return best;
+  }
   function checkHits(gloves){
+    const R = V3.judge ? HIT_R_JUDGE : HIT_R;
     for (const rec of gloves){
-      // any touch counts: a block flying into a still hand must break too (no swing needed)
       if (rec.cool > 0 || !rec.has) continue;
-      const reach = V3.judge ? REACH_JUDGE : REACH;
-      let same = null, sd = reach, other = null, od = reach;
+      let same = null, sd = R, other = null, od = R;
       for (const t of V3.targets){
         if (t.dead || t.z < ZONE_MIN || t.z > ZONE_MAX) continue;
-        const d = t.group.getWorldPosition(tmpB).distanceTo(rec.pos);
+        const z0 = t.prevZ === undefined ? t.z : t.prevZ;
+        const d = sweptDist(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z);
         if (t.hand === rec.hand){ if (d < sd){ sd = d; same = t; } }
         else if (d < od){ od = d; other = t; }
       }
-      if (same){ registerHit(same, rec); rec.cool = 0.12; }
-      else if (other){ registerWrong(rec); rec.cool = 0.12; }
+      if (same){ registerHit(same, rec); rec.cool = 0.06; }
+      else if (other){ registerWrong(rec); rec.cool = 0.06; }
     }
   }
 
   /* ---- per-frame ---- */
   function gatherGloves(){
     if (!renderer.xr.isPresenting) return [previewGloves.L, previewGloves.R];
-    const out = [];
+    const now = performance.now(), out = [];
     for (let i = 0; i < hands.length; i++){
       const h = hands[i];
-      const wrist = h.joints && h.joints['wrist'];
-      if (wrist && h.userData.hand && !h.userData.glove){
+      const J = h.joints || {};
+      // fist centre (knuckle) when the device gives it, otherwise the wrist
+      const knuckle = J['middle-finger-metacarpal'] || J['wrist'];
+      if (knuckle && h.userData.hand && !h.userData.glove){
         const gl = makeGlove(h.userData.hand);
-        gl.anchor = wrist; wrist.add(gl.group);
+        gl.anchor = knuckle; knuckle.add(gl.group);
         h.userData.glove = gl;
       }
-      if (h.userData.glove && wrist && wrist.visible) out.push(h.userData.glove);
+      if (!h.userData.glove) continue;
+      if (knuckle && knuckle.visible){ h.userData.seen = now; out.push(h.userData.glove); }
+      else if (now - (h.userData.seen || 0) < 180) out.push(h.userData.glove);   // 180 ms grace: keep last pose
     }
     return out;
   }
   function updateGloves(gloves, dt){
     for (const rec of gloves){
+      rec.prev.copy(rec.pos);                       // last frame's position (pos still holds it here)
       rec.anchor.getWorldPosition(rec.pos);
       if (rec.has && dt > 0) rec.speed = rec.pos.distanceTo(rec.prev) / dt;
-      rec.prev.copy(rec.pos); rec.has = true;
+      rec.has = true;
       rec.cool = Math.max(0, rec.cool - dt);
       rec.flash = Math.max(0, rec.flash - dt);
       // glove colour stays fixed; hit/miss feedback is a separate translucent overlay
@@ -1427,8 +1446,8 @@ function buildVR(THREE){
         }
         for (const t of V3.targets){
           if (t.dead) continue;
-          t.z += L.speed * gdt; t.group.position.z = t.z;
-          if (t.z > -0.4) missTarget(t);
+          t.prevZ = t.z; t.z += L.speed * gdt; t.group.position.z = t.z;
+          if (t.z > -0.1) missTarget(t);
         }
         for (const b of V3.barriers){
           if (b.dead) continue;
