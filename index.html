@@ -358,14 +358,6 @@ const SND = (() => {
         [523, 659, 784, 1046].forEach((f, i) => osc('square', f * (n >= 20 ? 1.5 : 1), t + i * 0.07, 0.14, 0.16, sfxBus));
       },
       miss(){ if (ctx) osc('sawtooth', 220, ctx.currentTime, 0.3, 0.22, sfxBus, 70); },
-      hover(){ if (ctx) osc('sine', 1400, ctx.currentTime, 0.05, 0.1, sfxBus); },
-      click(){ if (ctx){ const t = ctx.currentTime; osc('square', 880, t, 0.06, 0.16, sfxBus, 660); osc('triangle', 1760, t, 0.04, 0.1, sfxBus); } },
-      fanfare(){
-        if (!ctx) return; const t = ctx.currentTime;
-        [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => { const d = i < 5 ? 0.16 : 0.5; osc('square', f, t + i * 0.13, d, 0.2, sfxBus); osc('triangle', f / 2, t + i * 0.13, d, 0.18, sfxBus); });
-        noiseHit(t + 1.0, 0.6, 0.5, sfxBus, 'highpass', 6000);
-      },
-      buzz(){ if (!ctx) return; const t = ctx.currentTime; osc('sawtooth', 110, t, 0.9, 0.35, sfxBus, 55); osc('square', 115, t, 0.9, 0.2, sfxBus, 60); },
       duck(){ if (ctx) noiseHit(ctx.currentTime, 0.35, 0.6, sfxBus, 'bandpass', 400, 2400); },
       fail(){
         if (!ctx) return; const t = ctx.currentTime;
@@ -398,7 +390,6 @@ const SND = (() => {
     if (s % 2 === 0) noiseHit(t, 0.05, s % 4 === 2 ? 0.22 : 0.12, musicBus, 'highpass', 7500); // off-beat hats
     else if (lvl >= 1) noiseHit(t, 0.03, 0.07, musicBus, 'highpass', 9000);            // 16th hats in Level 2+
     if (s % 2 === 0) osc('sawtooth', BASS[(abs / 2) % 8], t, d16 * 1.8, 0.22, musicBus, null, 'lowpass', 420); // bass
-    if (lvl === 2 && s % 2 === 1) osc('sawtooth', ARP[(abs / 2) % 8] * 2, t, d16 * 1.3, 0.07, musicBus, null, 'lowpass', 2600); // fever lead
     if (lvl === 0){
       if (s % 2 === 0) osc('square', ARP[(abs / 2) % 8], t, d16 * 1.8, 0.05, musicBus, null, 'lowpass', 3000);
     } else {
@@ -421,7 +412,7 @@ const ctx2 = ui.fx.getContext('2d');
 let W = 0, H = 0, DPR = 1, HORIZON = 0, HIT_Y = 0, SPACING = 0;
 const S = {
   running:false, t:0, score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0,
-  objs:[], spawnAcc:0, level:-1, duckHeld:false, lastDuckAt:-1e9, judge:false, judgeUsed:false, follow:[], nextObs:0, lastTargetT:-9, redT:0, standY:1.6, pairSeq:0
+  objs:[], spawnAcc:0, level:-1, duckHeld:false, lastDuckAt:-1e9, judge:false, judgeUsed:false
 };
 const parts = [];
 let uid = 0, countTimer = null, last = performance.now();
@@ -669,16 +660,13 @@ function update2D(dt){
 }
 
 /* ===================== 3D WEBXR MODE (Three.js, loaded on demand) ===================== */
-// phase 1 = 0–25%, phase 2 = 25–60%, phase 3 = 60–100% of the song
 const LV3 = [
-  { speed:4.8, sec:0.55, cross:0.12 },
-  { speed:5.8, sec:0.38, cross:0.42 },
-  { speed:6.8, sec:0.26, cross:0.50 }
+  { speed:3.2, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
+  { speed:4.6, steps:8, sec:0.9,  cross:0.42, barrier:0.14 },
+  { speed:5.2, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
-const OBS_GAP = 0.8;   // clean space before/after a DUCK! barrier
 const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
-const LANE_X = 0.55, SIDE_CLEAR = 0.22, REACH = 0.7, REACH_JUDGE = 0.9;
-const DUCK_DROP = 0.22;   // head must drop at least this far below standing height
+const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
 const MISS_LIMIT = 25;   // 25 misses = game over; otherwise the round runs until the song ends
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
@@ -811,9 +799,9 @@ function buildVR(THREE){
 
   /* ---- buttons and panel ---- */
   function makeButton(text, x, y, z, color, onPress){
-    const btn = { text, onPress, cool:0, color, mesh:null, near:false, aim:false, pressT:0 };
+    const btn = { text, onPress, cool:0, color, mesh:null };
     btn.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.22), new THREE.MeshBasicMaterial({ transparent:true }));
-    btn.mesh.position.set(x, y, z); btn.mesh.visible = false; btn.mesh.userData.btn = btn;
+    btn.mesh.position.set(x, y, z); btn.mesh.visible = false;
     scene.add(btn.mesh);
     setBtnText(btn, text);
     return btn;
@@ -971,7 +959,7 @@ function buildVR(THREE){
       g.fillStyle = '#fff'; g.font = `900 64px ${FONT}`; g.fillText(r.title, w / 2, 210);
       g.font = `600 36px ${FONT}`; g.fillStyle = 'rgba(255,255,255,0.85)';
       r.body.forEach((line, i) => g.fillText(line, w / 2, 290 + i * 48));
-      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['MISTAKES', `${r.misses} / ${MISS_LIMIT}`]];
+      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['PERFECT', r.perfects]];
       stats.forEach(([lab, val], i) => {
         const x = 170 + i * 340;
         g.fillStyle = 'rgba(255,255,255,0.55)'; g.font = `800 28px ${FONT}`; g.fillText(lab, x, 425);
@@ -1011,7 +999,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, slot:0, lastTargetSlot:-99, restUntil:0, queue:[], genHist:[], pairs:{}, pairSeq:0, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -1033,93 +1021,25 @@ function buildVR(THREE){
     V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
   }
   // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
-  const sideGeo = new THREE.BoxGeometry(0.75, 1.9, 0.3);
+  const sideGeo = new THREE.BoxGeometry(0.7, 0.7, 0.7);
   const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
-  function addSide(laneArg){
-    const lane = laneArg === undefined ? rand(3) - 1 : laneArg;
+  function addSide(){
+    const lane = rand(3) - 1;
     const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x2a0408, transparent:true, opacity:0.85 })));
-    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xff1744 })));
-    const dodgeTxt = lane < 0 ? 'DODGE RIGHT →' : lane > 0 ? '← DODGE LEFT' : '← DODGE →';
-    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.14), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
-    tag.position.set(0, 1.1, 0.16); grp.add(tag);
-    grp.position.set(lane * LANE_X, 1.0, -18);
+    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
+    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
+    grp.position.set(lane * LANE_X, 1.3, -18);
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
   }
-  // ---- structured pattern spawner: max 2 same-hand targets in a row, fixed height, clean gaps around barriers ----
-  function pickHand(want){
-    const h = V3.genHist, n = h.length;
-    if (n >= 2 && h[n - 1] === want && h[n - 2] === want) return want === 'L' ? 'R' : 'L';
-    return want;
-  }
-  function single(want, cross){
-    const hand = pickHand(want);
-    V3.genHist.push(hand); if (V3.genHist.length > 4) V3.genHist.shift();
-    const lane = cross ? (hand === 'L' ? 1 : -1) : (hand === 'L' ? (Math.random() < 0.3 ? 0 : -1) : (Math.random() < 0.3 ? 0 : 1));
-    return { kind:'t', hand, lane, cross: !!cross };
-  }
-  function makePattern(li){
-    const q = [], r = Math.random, startH = () => (r() < 0.5 ? 'L' : 'R'), flip = h => (h === 'L' ? 'R' : 'L');
-    const alt = (n, cross) => { let h = startH(); for (let i = 0; i < n; i++){ q.push(single(h, cross && r() < 0.5)); h = flip(h); } };
-    const t = r();
-    if (li === 0){                                   // Warm Up: alternating rhythm, one-two combos
-      if (t < 0.5) alt(4, false);
-      else { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false)); }
-    } else if (li === 1){                            // Cross & Combo: 3-hit combos, cross punches, DUCK / SIDE
-      if (t < 0.25) alt(4, false);
-      else if (t < 0.45) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
-      else if (t < 0.7) alt(3, true);
-      else if (t < 0.85) q.push(single(startH(), true));
-      else if (t < 0.93) { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
-      else { alt(3, false); q.push({ kind: 'side' }); q.push(single(startH(), true)); }
-    } else {                                         // Fever: double punches, fast bursts, DUCK -> punch follow-up
-      if (t < 0.12) q.push({ kind:'double' });
-      else if (t < 0.2) { q.push({ kind:'duck' }); q.push({ kind:'double' }); }
-      else if (t < 0.3) alt(6, false);                       // 6-hit burst L-R-L-R-L-R
-      else if (t < 0.35) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
-      else if (t < 0.5) alt(4, true);
-      else if (t < 0.62){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
-      else if (t < 0.75){ alt(2, true); q.push({ kind:'side' }); q.push(single(startH(), true)); }
-      else { alt(3, true); q.push(single(startH(), true)); }
-    }
-    return q;
-  }
-  // one spawn slot = one beat-step of the level's cadence; gap ≈ 0.8 s of clear space
-  function slotGap(L){
-    const bpm = SND.music.on ? SND.music.bpm : 0;
-    const slotSec = bpm ? L.steps * 60 / bpm / 4 : L.sec;
-    return Math.max(1, Math.ceil(0.8 / slotSec));
-  }
-  // one target-slot per call (time-based); obstacles come from spawnObstacles on their own timer
   function spawnWave(L){
-    if (!V3.queue.length) V3.queue = makePattern(V3.level);
-    if (V3.t < V3.restUntil) return;                            // clean space around a DUCK! barrier
-    const ev = V3.queue.shift();
-    if (ev.kind === 'duck' || ev.kind === 'side') return;      // obstacles are timed separately
-    if (ev.kind === 'double') spawnDouble();
-    else spawnT(ev.lane, ev.hand, ev.cross);
-  }
-  // obstacles: every 3–5 s (2–3 s in the second half)
-  function spawnObstacles(){
-    if (V3.t < V3.nextObs) return;
-    const second = V3.t / V3.round >= 0.5;
-    V3.nextObs = V3.t + (second ? 2 + Math.random() : 3 + Math.random() * 2);
-    if (Math.random() < 0.5){
-      // DUCK!: no targets for 0.8 s before the barrier spawns, and none for 0.8 s after it
-      V3.restUntil = V3.t + OBS_GAP;
-      timedSpawn(() => { addBarrier(); V3.restUntil = V3.t + OBS_GAP; }, V3.t + OBS_GAP);
-    } else {
-      // Side-dodge combo: wall on one side + punch on the open side, switch walls, then a 4-hit flurry
-      const lane = Math.random() < 0.5 ? -1 : 1, open = -lane;
-      addSide(lane);
-      spawnT(open, open > 0 ? 'R' : 'L', false);
-      timedSpawn(() => addSide(open), V3.t + 1.2);
-      for (let i = 0; i < 4; i++){
-        const h = i % 2 === 0 ? 'L' : 'R', ln = i % 2 === 0 ? -1 : 1;
-        timedSpawn(() => spawnT(ln, h, false), V3.t + 2.4 + i * 0.25);
-      }
-    }
+    if (Math.random() < L.barrier){ if (Math.random() < 0.5) addBarrier(); else addSide(); return; }
+    const lane = rand(3) - 1, cross = Math.random() < L.cross;
+    let hand;
+    if (lane === -1) hand = cross ? 'R' : 'L';
+    else if (lane === 1) hand = cross ? 'L' : 'R';
+    else hand = Math.random() < 0.5 ? 'L' : 'R';
+    addTarget(lane, hand, cross && lane !== 0);
   }
   function popupAt(pos, text, color, size){
     const tex = ctex(512, 128, (g, w, h) => {
@@ -1133,11 +1053,7 @@ function buildVR(THREE){
     scene.add(s);
     V3.popups.push({ s, life:0, max:0.9, y0:pos.y });
   }
-  const MAX_SPARKS = 24, MAX_SHARDS = 120;
   function burst(pos, color, n){
-    while (V3.sparks.length >= MAX_SPARKS){            // cap: drop the oldest burst
-      const old = V3.sparks.shift(); scene.remove(old.p); old.p.geometry.dispose(); old.p.material.dispose();
-    }
     const geo = new THREE.BufferGeometry();
     const arr = new Float32Array(n * 3), vel = [];
     for (let i = 0; i < n; i++){
@@ -1151,19 +1067,15 @@ function buildVR(THREE){
     scene.add(p);
     V3.sparks.push({ p, vel, life:0, max:0.5 });
   }
-  // shared geometry and cached label textures stay; only the per-spawn materials are freed
-  function disposeTree(o){ if (!o) return; o.traverse(c => { if (c.material) c.material.dispose(); }); }
   function removeTarget(t){
-    if (t.dead) return;
-    t.dead = true; scene.remove(t.group); disposeTree(t.group);
+    t.dead = true; scene.remove(t.group);
   }
   function removeBarrier(b){
-    if (b.dead) return;
-    b.dead = true; scene.remove(b.mesh); disposeTree(b.mesh);
+    b.dead = true; scene.remove(b.mesh);
   }
   function clearObjects(){
-    for (const t of V3.targets){ scene.remove(t.group); disposeTree(t.group); }
-    for (const b of V3.barriers){ scene.remove(b.mesh); disposeTree(b.mesh); }
+    for (const t of V3.targets) scene.remove(t.group);
+    for (const b of V3.barriers) scene.remove(b.mesh);
     for (const p of V3.popups){ scene.remove(p.s); p.s.material.map.dispose(); p.s.material.dispose(); }
     for (const s of V3.sparks){ scene.remove(s.p); s.p.geometry.dispose(); s.p.material.dispose(); }
     for (const s of V3.shards){ scene.remove(s.m); s.m.material.dispose(); }
@@ -1174,9 +1086,6 @@ function buildVR(THREE){
   /* ---- shatter shards (a hit target breaks apart) ---- */
   const shardGeo = new THREE.BoxGeometry(0.16, 0.16, 0.05);
   function shatter(pos, color){
-    while (V3.shards.length + 16 > MAX_SHARDS){
-      const old = V3.shards.shift(); scene.remove(old.m); old.m.material.dispose();
-    }
     for (let i = 0; i < 16; i++){
       const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:1, depthWrite:false }));
       m.position.copy(pos);
@@ -1208,69 +1117,16 @@ function buildVR(THREE){
     ln.visible = false; ln.renderOrder = 997; ln.frustumCulled = false; scene.add(ln); return ln;
   });
   // hover: a button grows slightly while a pinch point or glove is on top of it
-  function pressBtn(btn){
-    if (btn.cool > 0) return;                 // no double triggers (controller select + hand pinch)
-    btn.cool = 0.6; btn.pressT = 0.12;
-    SND.sfx.click();
-    btn.onPress();
-  }
-  // ---- controller laser + reticle (menus only) and raycast hover/select ----
-  const ctrlRaycaster = new THREE.Raycaster();
-  const ctrlO = new THREE.Vector3(), ctrlDir = new THREE.Vector3(), ctrlQ = new THREE.Quaternion();
-  const reticle = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), new THREE.MeshBasicMaterial({ color:0xffffff, depthTest:false }));
-  reticle.renderOrder = 1000; reticle.visible = false; scene.add(reticle);
-  function aimAt(c){
-    c.getWorldPosition(ctrlO); ctrlDir.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(ctrlQ));
-    ctrlRaycaster.set(ctrlO, ctrlDir);
-    const list = []; for (const k in B) if (B[k].mesh.visible) list.push(B[k].mesh);
-    if (!list.length) return null;
-    const hits = ctrlRaycaster.intersectObjects(list, false);
-    if (!hits.length) return null;
-    return { btn: hits[0].object.userData.btn, point: hits[0].point, dist: hits[0].distance };
-  }
-  const ctrls = [0, 1].map(i => {
-    const c = renderer.xr.getController(i);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
-      new THREE.LineBasicMaterial({ color:0x00f0ff, transparent:true, opacity:0.9 }));
-    line.visible = false; c.add(line); scene.add(c);
-    c.addEventListener('selectstart', () => { const h = aimAt(c); if (h && h.btn) pressBtn(h.btn); });
-    return { c, line };
-  });
-  function updateCtrlUI(dt){
-    const menu = V3.state === 'menu' || V3.state === 'end';
-    for (const k in B){ B[k].aim = false; }
-    let anyHit = null;
-    for (const k of ctrls){
-      const h = menu && k.c.visible ? aimAt(k.c) : null;
-      k.line.visible = menu && k.c.visible;
-      k.line.scale.z = h ? h.dist : 3;
-      if (h){ if (h.btn) h.btn.aim = true; anyHit = h; }
-    }
-    reticle.visible = !!anyHit;
-    if (anyHit) reticle.position.copy(anyHit.point);
-    for (const k in B){
-      const b = B[k];
-      if (!b.mesh.visible) continue;
-      const hot = b.near || b.aim;
-      if (hot && !b.wasHot) SND.sfx.hover();   // one tick on hover-enter
-      b.wasHot = hot;
-      if (b.pressT > 0) b.pressT -= dt;
-      const target = (hot ? 1.08 : 1) * (b.pressT > 0 ? 0.92 : 1);
-      const cur = b.mesh.scale.x;
-      b.mesh.scale.setScalar(cur + (target - cur) * Math.min(1, dt * 18));   // smooth reset
-    }
-  }
-
   function updateHover(gloves){
     const pts = [];
     for (const c of pinchCursors) if (c.userData.live) pts.push(c.position);
     for (const rec of gloves) pts.push(rec.pos);
     for (const k in B){
       const b = B[k];
-      if (!b.mesh.visible){ b.near = false; continue; }
+      if (!b.mesh.visible){ b.mesh.scale.setScalar(1); continue; }
       const bp = b.mesh.getWorldPosition(tmpB);
       const hot = pts.some(p => Math.abs(p.x - bp.x) < 0.4 && Math.abs(p.y - bp.y) < 0.18 && Math.abs(p.z - bp.z) < 0.9);
-      b.near = hot;
+      b.mesh.scale.setScalar(hot ? 1.12 : 1);
     }
   }
   function updateRays(gloves){
@@ -1306,7 +1162,6 @@ function buildVR(THREE){
   /* ---- practice round: two still blocks to punch before the real round ---- */
   function startTutorial(){
     V3.state = 'tut'; clearObjects();
-    V3.standY = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA).y;
     V3.tutStep = 0; V3.tutT = 0;
     SND.setLevel(0); SND.startMusic();
     setButtons(SETS.count); drawPanel();
@@ -1339,17 +1194,13 @@ function buildVR(THREE){
     const hand = V3.tutStep === 0 ? 'L' : 'R';
     addTarget(lane, hand, false);
     const t = V3.targets[V3.targets.length - 1];
-    t.tut = true;   // spawns far away like real targets and flies in toward you
-    t.z = -18; t.group.position.z = -18;
+    t.tut = true; t.z = -1.0; t.group.position.z = -1.0;
     V3.tutT = 0;
     drawPanel();
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
-    V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
-    V3.follow = []; V3.spawnAcc = 0; V3.nextObs = 2.5; V3.lastTargetT = -9; V3.redT = 0;
-    V3.standY = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA).y;
+    V3.round = SND.trackLen() || ROUND; V3.failed = false;   // round lasts as long as your song
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
@@ -1364,26 +1215,10 @@ function buildVR(THREE){
     const colorMap = { fire:'#FFE14D', mid:'#00F0FF', calm:'#b9ffd0' };
     V3.result = { badge:r.badge, title:r.title, body:r.body, color:colorMap[r.cls], score:V3.score.toLocaleString('ko-KR'),
       maxCombo:V3.maxCombo, acc, perfects:V3.perfects, relief:reliefIndex(acc, V3.maxCombo) };
-    V3.result.misses = V3.misses;
-    V3.result.rank = acc >= 90 && V3.misses <= 5 ? 'S' : acc >= 75 ? 'A' : 'B';
     if (fail){
       V3.failed = true;
-      SND.sfx.buzz();
-      V3.result.badge = '💥 GAME OVER · 25회 실수 💥'; V3.result.title = '다시 도전!'; V3.result.color = '#FF3B30';
-      V3.result.body = ['노래가 끝나기 전에 25번 실수했어요.'];
-    } else {
-      SND.sfx.fanfare();
-      // confetti / neon bursts in front of the player
-      const cols = [0x00f0ff, 0xff2a85, 0xffe14d, 0x7CFF6B];
-      for (let i = 0; i < 8; i++){
-        setTimeout(() => {
-          if (V3.state !== 'end') return;
-          const pos = new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.6 + Math.random() * 0.8, -1.4 - Math.random() * 0.6);
-          burst(pos, cols[i % cols.length], 70);
-        }, i * 260);
-      }
-      V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = `Rank ${V3.result.rank}`; V3.result.color = '#FFE14D';
-      V3.result.body = [`실수 ${V3.misses} / ${MISS_LIMIT} · 노래 끝까지 살아남았어요`];
+      V3.result.badge = 'GAME OVER'; V3.result.title = `${MISS_LIMIT}번 놓쳤어요`; V3.result.color = '#FF3B30';
+      V3.result.body = ['다시 도전해서 노래 끝까지 버텨 보세요!'];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
   }
@@ -1407,10 +1242,6 @@ function buildVR(THREE){
       SND.sfx.combo(V3.combo);
       popupAt(new THREE.Vector3(0, 2.4, -2.0), `COMBO ×${V3.combo}`, '#FFE14D', 0.28);
     }
-    if (t.pair){
-      V3.pairs[t.pair] = (V3.pairs[t.pair] || 0) + 1;
-      if (V3.pairs[t.pair] === 2){ V3.score += 250; popupAt(new THREE.Vector3(0, 2.0, -2.0), 'DOUBLE! +250', '#FFE14D', 0.3); }
-    }
   }
   function registerWrong(rec){
     V3.misses++; V3.combo = 0;
@@ -1427,37 +1258,20 @@ function buildVR(THREE){
     SND.sfx.miss(); V3.bubble = 0.3;
     popupAt(p, 'MISS', '#9aa3c7', 0.2);
   }
-  // head checks: duck = 0.22 m below standing height; side wall = lean 0.22 m into the open side
-  function headDucked(h){ return h.y < (V3.standY || 1.6) - DUCK_DROP; }
-  function headSafeSide(lane, h){ return lane < 0 ? h.x > SIDE_CLEAR : lane > 0 ? h.x < -SIDE_CLEAR : Math.abs(h.x) > SIDE_CLEAR; }
-  function dodgedOK(b, h){ return b.kind === 'side' ? headSafeSide(b.lane, h) : headDucked(h); }
-  // a full-screen red pulse in front of the player on a miss
-  const redFlash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color:0xff0000, transparent:true, opacity:0, depthTest:false, depthWrite:false }));
-  redFlash.renderOrder = 999; scene.add(redFlash);
-  const flashPos = new THREE.Vector3();
-  function timedSpawn(fn, at){ V3.follow.push({ at, fn }); }
-  function spawnT(lane, hand, cross){ addTarget(lane, hand, cross); V3.lastTargetT = V3.t; }
-  function spawnDouble(){
-    V3.pairSeq++;
-    spawnT(-1, 'L', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
-    spawnT(1, 'R', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
-  }
-
   function resolveBarrier(b, judged){
     b.resolved = true;
     const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-    const ducked = judged || dodgedOK(b, head);
+    const ducked = judged || (b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H);
     if (ducked){
       const pts = Math.round(80 * (1 + Math.min(V3.combo, 20) * 0.05));
       V3.hits++; V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
       SND.sfx.duck();
       popupAt(new THREE.Vector3(0, 1.8, HIT_Z), `DUCK! +${pts}`, '#FFAA00', 0.26);
-      if (b.kind === 'duck') timedSpawn(spawnDouble, V3.t + 0.35);   // DUCK! -> immediate double punch
       if (V3.combo % 5 === 0) SND.sfx.combo(V3.combo);
     } else {
       V3.misses++; V3.combo = 0;
-      SND.sfx.fail(); SND.sfx.buzz(); V3.bubble = 0.5; V3.redT = 0.5;
-      popupAt(new THREE.Vector3(0, 1.8, HIT_Z), b.kind === 'side' ? '벽에 부딪힘!' : '쿵! 머리 맞음', '#FF3B30', 0.26);
+      SND.sfx.fail(); V3.bubble = 0.5;
+      popupAt(new THREE.Vector3(0, 1.8, HIT_Z), '쿵! 머리 맞음', '#FF3B30', 0.26);
     }
   }
 
@@ -1576,22 +1390,13 @@ function buildVR(THREE){
         const d = rec.pos.distanceTo(b.mesh.getWorldPosition(tmpB));
         if (d < bd){ bd = d; best = b; }
       }
-      if (best) pressBtn(best);
+      if (best){ best.cool = 0.6; best.onPress(); }
     }
   }
 
   function update(dt, gloves){
-    V3.redT = Math.max(0, (V3.redT || 0) - dt);
-    (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(flashPos);
-    redFlash.position.set(flashPos.x, flashPos.y, flashPos.z - 0.5);
-    redFlash.material.opacity = V3.redT * 0.45;
     if (V3.state === 'tut'){
       checkHits(gloves);
-      // practice targets drift in slowly and wait at the hit plane until you break them
-      for (const t of V3.targets){
-        if (!t.tut || t.dead || t.z >= HIT_Z) continue;
-        t.prevZ = t.z; t.z += 3.5 * dt; if (t.z > HIT_Z) t.z = HIT_Z; t.group.position.z = t.z;
-      }
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
       for (const b of V3.barriers){
         if (!b.tut || b.dead || b.resolved) continue;
@@ -1599,7 +1404,7 @@ function buildVR(THREE){
         else {
           // wait at the hit plane until you really dodge / duck; nothing counts against you here
           const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-          const ok = dodgedOK(b, head);
+          const ok = b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H;
           if (ok){ resolveBarrier(b, true); removeBarrier(b); }
         }
       }
@@ -1629,15 +1434,15 @@ function buildVR(THREE){
       const left = V3.round - V3.t;
       if (left <= 0){ toEnd(); }
       else {
-        const p = V3.t / V3.round;
-        const li = p < 0.25 ? 0 : (p < 0.6 ? 1 : 2);
+        const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
         const L = LV3[li];
-        V3.spawnAcc += gdt;
-        if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
-        spawnObstacles();
-        for (let i = V3.follow.length - 1; i >= 0; i--){
-          if (V3.t >= V3.follow[i].at){ const f = V3.follow.splice(i, 1)[0]; f.fn(); }
+        if (SND.music.on){
+          const k = Math.floor(SND.music.abs / L.steps);
+          if (k !== V3.lastK){ V3.lastK = k; spawnWave(L); }
+        } else {
+          V3.spawnAcc += gdt;
+          if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
         }
         for (const t of V3.targets){
           if (t.dead) continue;
@@ -1676,7 +1481,7 @@ function buildVR(THREE){
       // buttons are flat panels in front of you: ignore depth (z), since a pinch at arm's length is well in front of them
       if (dx < 0.4 && dy < 0.18 && dx + dy < bd){ bd = dx + dy; best = b; }
     }
-    if (best){ pressBtn(best); return true; }
+    if (best){ best.cool = 0.6; best.onPress(); return true; }
     return false;
   }
   function updatePinch(){
@@ -1708,18 +1513,10 @@ function buildVR(THREE){
     const hit = rc.intersectObjects(btns.map(b => b.mesh), false)[0];
     if (!hit) return;
     const btn = btns.find(b => b.mesh === hit.object);
-    if (btn) pressBtn(btn);
+    if (btn){ btn.cool = 0.6; btn.onPress(); }
   }
 
   function frame(){
-    try { frameInner(); }
-    catch (e){
-      console.error(e);
-      const msg = (e && e.message) || String(e);
-      if (msg !== V3.lastErr){ V3.lastErr = msg; setStatus('오류: ' + msg); }
-    }
-  }
-  function frameInner(){
     const nowT = performance.now();
     const dt = Math.min(0.05, (nowT - V3.lastT) / 1000);
     V3.lastT = nowT;
@@ -1732,7 +1529,6 @@ function buildVR(THREE){
     previewAnchors.L.visible = previewAnchors.R.visible = !renderer.xr.isPresenting;
     updatePinch();
     updateHover(gloves);
-    updateCtrlUI(dt);
     updateRays(gloves);
     updateShards(dt);
     updateScene(dt);
@@ -1812,8 +1608,6 @@ function buildVR(THREE){
 let VR = null;
 const vrStatusEl = $('#vrStatus');
 function setStatus(text){ vrStatusEl.textContent = text; }
-window.addEventListener('error', e => setStatus('오류: ' + (e.message || e.error)));
-window.addEventListener('unhandledrejection', e => setStatus('오류: ' + ((e.reason && e.reason.message) || e.reason)));
 
 async function loadVR(){
   try {
