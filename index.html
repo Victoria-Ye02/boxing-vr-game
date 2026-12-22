@@ -132,7 +132,8 @@ kbd{display:inline-block;padding:1px 8px;border-radius:6px;border:1px solid var(
 .small{font-size:14px;color:rgba(255,255,255,.6);margin-top:8px;min-height:1em}
 
 /* ---------- Three.js WebXR canvas (hidden until a 3D mode starts) ---------- */
-#vr{position:fixed;inset:0;width:100%;height:100%;display:none;z-index:60;touch-action:none;background:#07061a}
+#vr{position:fixed;inset:0;width:100%;height:100%;display:none !important;z-index:60;touch-action:none;background:#07061a}
+#vr.on{display:block !important}
 
 @media (max-width:760px){
   .target{width:112px;height:112px;border-radius:18px}
@@ -1185,7 +1186,7 @@ function buildVR(THREE){
   function enterCommon(xr){
     V3.active = true; V3.xr = xr; V3.lastT = performance.now();
     ui.app.style.display = 'none';
-    cv.style.display = 'block';
+    cv.classList.add('on');
     toMenu();
     renderer.setAnimationLoop(frame);
   }
@@ -1196,7 +1197,7 @@ function buildVR(THREE){
     renderer.setAnimationLoop(null);
     if (s){ try { s.end(); } catch (e) {} }
     clearObjects(); SND.stopMusic();
-    cv.style.display = 'none';
+    cv.classList.remove('on');
     ui.app.style.display = '';
     setTimeout(() => { reset2D(); show(ui.start); hide(ui.end); }, 0);
   }
