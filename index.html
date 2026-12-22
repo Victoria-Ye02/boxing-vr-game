@@ -850,7 +850,7 @@ function buildVR(THREE){
     if (V3.state === 'menu'){
       g.font = `900 104px ${FONT}`; g.fillText('NURSE PUNCH PARTY', w / 2, 150);
       g.font = `700 48px ${FONT}`; g.fillText('간호학과 · 과제 · 실습 · 시험을 날려버려요!', w / 2, 270);
-      g.fillStyle = '#FFE14D'; g.font = `800 42px ${FONT}`; g.fillText('글러브로 START 버튼을 쳐서 시작', w / 2, 380);
+      g.fillStyle = '#FFE14D'; g.font = `800 42px ${FONT}`; g.fillText('엄지+검지를 붙여(핀치) START 누르기 · 또는 글러브로 치기', w / 2, 380);
       g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `600 34px ${FONT}`;
       g.fillText('60초 · 교차 펀치 · DUCK! 레이저 · Music / SFX는 아래 버튼', w / 2, 480);
     } else if (V3.state === 'count'){
@@ -1200,6 +1200,55 @@ function buildVR(THREE){
     }
   }
 
+  /* ---- pinch (thumb + index) to press menu buttons ---- */
+  const pinchCursors = [0, 1].map(() => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0.9, depthTest:false }));
+    m.visible = false; m.renderOrder = 999; scene.add(m); return m;
+  });
+  const pinchOn = [false, false];
+  const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+  function pressAtPoint(p){
+    for (const k in B){
+      const b = B[k];
+      if (!b.mesh.visible || b.cool > 0) continue;
+      const bp = b.mesh.getWorldPosition(tmpB);
+      if (Math.abs(p.x - bp.x) < 0.38 && Math.abs(p.y - bp.y) < 0.16 && Math.abs(p.z - bp.z) < 0.5){
+        b.cool = 0.6; b.onPress(); return true;
+      }
+    }
+    return false;
+  }
+  function updatePinch(){
+    for (let i = 0; i < 2; i++){
+      const h = hands[i];
+      const ti = h.joints && h.joints['index-finger-tip'];
+      const tt = h.joints && h.joints['thumb-tip'];
+      const cur = pinchCursors[i];
+      if (!ti || !tt || !ti.visible || !tt.visible){ cur.visible = false; pinchOn[i] = false; continue; }
+      ti.getWorldPosition(pa); tt.getWorldPosition(pb);
+      const d = pa.distanceTo(pb);
+      const was = pinchOn[i];
+      const on = was ? d < 0.045 : d < 0.025;       // hysteresis so a pinch doesn't flicker
+      cur.position.copy(pa).add(pb).multiplyScalar(0.5);
+      cur.visible = true;
+      cur.material.color.setHex(on ? 0xFFE14D : 0xffffff);
+      cur.scale.setScalar(on ? 1.6 : 1);
+      if (on && !was) pressAtPoint(cur.position);
+      pinchOn[i] = on;
+    }
+  }
+  /* desktop preview: click a button to press it */
+  function pressFromRay(e){
+    if (renderer.xr.isPresenting) return;
+    const ndc = new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight * 2 - 1));
+    const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, camera);
+    const btns = Object.values(B).filter(b => b.mesh.visible && b.cool <= 0);
+    const hit = rc.intersectObjects(btns.map(b => b.mesh), false)[0];
+    if (!hit) return;
+    const btn = btns.find(b => b.mesh === hit.object);
+    if (btn){ btn.cool = 0.6; btn.onPress(); }
+  }
+
   function frame(){
     const nowT = performance.now();
     const dt = Math.min(0.05, (nowT - V3.lastT) / 1000);
@@ -1209,6 +1258,7 @@ function buildVR(THREE){
     updateGloves(gloves, dt);
     update(dt, gloves);
     updateButtons(gloves, dt);
+    updatePinch();
     updateScene(dt);
     renderer.render(scene, camera);
   }
@@ -1220,6 +1270,7 @@ function buildVR(THREE){
     V3.ptr.ny = 1 - e.clientY / innerHeight * 2;
   });
   cv.addEventListener('pointerdown', e => {
+    pressFromRay(e);
     V3.ptr.valid = true;
     V3.ptr.nx = e.clientX / innerWidth * 2 - 1;
     V3.ptr.ny = 1 - e.clientY / innerHeight * 2;
