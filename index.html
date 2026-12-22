@@ -449,7 +449,7 @@ const sideHand = x => (x < W / 2 ? 'L' : 'R');
 function makeTarget(lane, hand, cross){
   const node = document.createElement('div');
   node.className = 'target ' + hand;
-  node.innerHTML = `<div class="badge">${hand === 'L' ? 'L ←' : 'R →'}</div><div class="label">${LABELS[rand(LABELS.length)]}</div>` + (cross ? '<div class="cross">CROSS</div>' : '');
+  node.innerHTML = `<div class="label">${LABELS[rand(LABELS.length)]}</div>` + (cross ? '<div class="cross">CROSS</div>' : '');
   const o = { kind:'target', id:++uid, lane, hand, cross, d:0, el:node, dead:false };
   node.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); punch(sideHand(e.clientX), o); });
   ui.world.appendChild(node); S.objs.push(o); return o;
@@ -749,9 +749,7 @@ function buildVR(THREE){
     return labelCache[key] = ctex(256, 256, (g, w, h) => {
       g.fillStyle = '#0a0c1c'; rr(g, 6, 6, w - 12, h - 12, 28); g.fill();
       g.strokeStyle = col; g.lineWidth = 12; g.stroke();
-      g.fillStyle = col; rr(g, 64, 22, 128, 52, 26); g.fill();
-      g.fillStyle = '#05060d'; g.font = `900 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(hand === 'L' ? 'L ←' : 'R →', w / 2, 48);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = '#ffffff'; g.font = `900 56px ${FONT}`; g.fillText(label, w / 2, 144);
       if (cross){
         g.fillStyle = '#ffffff'; rr(g, 58, 200, 140, 38, 10); g.fill();
