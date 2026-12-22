@@ -286,6 +286,26 @@ const SND = (() => {
     s.start(t, Math.random() * 0.4, dur + 0.05);
   }
 
+  // Your own track: music/she-so-bad.mp3. It is decoded once and looped on the SAME
+  // audio context (no <audio> element), so the Web Audio clock is not disturbed.
+  let fileBus = null, fileBuf = null, fileSrc = null;
+  function loadTrack(){
+    if (!ctx || fileBuf) return;
+    fetch('music/she-so-bad.mp3')
+      .then(r => { if (!r.ok) throw new Error('no file'); return r.arrayBuffer(); })
+      .then(b => ctx.decodeAudioData(b))
+      .then(buf => { fileBuf = buf; M.apply(); })
+      .catch(() => { fileBuf = null; });
+  }
+  function playTrack(){
+    if (!fileBuf) return;
+    stopTrack();
+    fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = true;
+    fileSrc.connect(fileBus); fileSrc.start(0);
+  }
+  function stopTrack(){
+    if (fileSrc){ try { fileSrc.stop(); } catch (e) {} fileSrc.disconnect(); fileSrc = null; }
+  }
   const M = {
     muted:false, volume:0.8, musicOn:true, sfxOn:true,
     music:{ on:false, level:0, bpm:BPMS[0], abs:0, nextT:0, timer:null },
@@ -297,17 +317,21 @@ const SND = (() => {
       master = ctx.createGain(); master.connect(ctx.destination);
       musicBus = ctx.createGain(); musicBus.connect(master);
       sfxBus = ctx.createGain(); sfxBus.connect(master);
+      fileBus = ctx.createGain(); fileBus.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       M.apply();
+      loadTrack();
       return true;
     },
     apply(){
       if (!ctx) return;
       const t = ctx.currentTime;
       master.gain.setTargetAtTime(M.muted ? 0 : M.volume, t, 0.03);
-      musicBus.gain.setTargetAtTime(M.musicOn ? 0.45 : 0, t, 0.03);
+      // your track replaces the synth music once it has loaded
+      musicBus.gain.setTargetAtTime(M.musicOn && !fileBuf ? 0.45 : 0, t, 0.03);
+      fileBus.gain.setTargetAtTime(M.musicOn && fileBuf ? 0.5 : 0, t, 0.03);
       sfxBus.gain.setTargetAtTime(M.sfxOn ? 0.9 : 0, t, 0.03);
     },
     setMuted(m){ M.muted = m; M.apply(); },
@@ -318,8 +342,9 @@ const SND = (() => {
       m.on = true; m.abs = 0; m.nextT = ctx.currentTime + 0.1;
       if (ctx.state === 'suspended') ctx.resume();   // iOS/visionOS can suspend the context
       m.timer = setInterval(tick, 25);
+      if (fileBuf) playTrack();
     },
-    stopMusic(){ const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null; },
+    stopMusic(){ const m = M.music; m.on = false; clearInterval(m.timer); m.timer = null; stopTrack(); },
     sfx: {
       punch(perfect){
         if (!ctx) return; const t = ctx.currentTime;
