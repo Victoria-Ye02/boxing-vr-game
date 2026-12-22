@@ -1327,8 +1327,11 @@ function buildVR(THREE){
       if (V3.pairs[t.pair] === 2){ V3.score += 250; popupAt(new THREE.Vector3(0, 2.0, -2.0), 'DOUBLE! +250', '#FFE14D', 0.3); }
     }
   }
-  function registerWrong(rec){
+  function registerWrong(rec, t){
     V3.misses++; V3.combo = 0;
+    removeTarget(t);
+    shatter(t.group.position.clone(), COL3[t.hand]);
+    SND.sfx.shatter();
     rec.flash = 0.25; rec.flashCol = 0xff0000;
     V3.bubble = 0.5;
     SND.sfx.buzz();
@@ -1361,17 +1364,13 @@ function buildVR(THREE){
 
   // hit radius from the fist (knuckle) centre; judge mode is a bit more forgiving
   const HIT_R = 0.48, HIT_R_JUDGE = 0.7;
-  // closest approach between the glove's path (prev -> now) and a target's path, sampled at 4 points
+  // exact closest approach between the glove's path (prev -> now) and a target's path over one frame
   function sweptDist(g0, g1, tx, ty, z0, z1){
-    let best = 1e9;
-    for (let k = 0; k <= 3; k++){
-      const s = k / 3;
-      const gx = g0.x + (g1.x - g0.x) * s, gy = g0.y + (g1.y - g0.y) * s, gz = g0.z + (g1.z - g0.z) * s;
-      const tz = z0 + (z1 - z0) * s;
-      const d = Math.hypot(gx - tx, gy - ty, gz - tz);
-      if (d < best) best = d;
-    }
-    return best;
+    const ax = g0.x - tx, ay = g0.y - ty, az = g0.z - z0;
+    const dx = (g1.x - g0.x), dy = (g1.y - g0.y), dz = (g1.z - g0.z) - (z1 - z0);
+    const len = dx * dx + dy * dy + dz * dz;
+    const k = len > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy + az * dz) / len)) : 0;
+    return Math.hypot(ax + dx * k, ay + dy * k, az + dz * k);
   }
   function checkHits(gloves){
     const R = V3.judge ? HIT_R_JUDGE : HIT_R;
@@ -1379,14 +1378,14 @@ function buildVR(THREE){
       if (rec.cool > 0 || !rec.has) continue;
       let same = null, sd = R, other = null, od = R;
       for (const t of V3.targets){
-        if (t.dead || t.z < ZONE_MIN || t.z > ZONE_MAX) continue;
+        if (t.dead) continue;   // no depth limit: any block the fist touches breaks
         const z0 = t.prevZ === undefined ? t.z : t.prevZ;
         const d = sweptDist(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z);
         if (t.hand === rec.hand){ if (d < sd){ sd = d; same = t; } }
         else if (d < od){ od = d; other = t; }
       }
       if (same){ registerHit(same, rec); rec.cool = 0.06; }
-      else if (other){ registerWrong(rec); rec.cool = 0.06; }
+      else if (other){ registerWrong(rec, other); rec.cool = 0.06; }
     }
   }
 
