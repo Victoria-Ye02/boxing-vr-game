@@ -1264,7 +1264,8 @@ function buildVR(THREE){
 
   function checkHits(gloves){
     for (const rec of gloves){
-      if (rec.cool > 0 || !rec.has || rec.speed < SWING) continue;
+      // any touch counts: a block flying into a still hand must break too (no swing needed)
+      if (rec.cool > 0 || !rec.has) continue;
       const reach = V3.judge ? REACH_JUDGE : REACH;
       let same = null, sd = reach, other = null, od = reach;
       for (const t of V3.targets){
@@ -1463,7 +1464,7 @@ function buildVR(THREE){
       const was = pinchOn[i];
       const on = was ? d < 0.06 : d < 0.035;       // hysteresis so a pinch doesn't flicker
       cur.position.copy(pa).add(pb).multiplyScalar(0.5);
-      cur.visible = true;
+      cur.visible = false;   // no pinch dot on the hand (it changed colour over the glove); the aim line shows the target
       cur.material.color.setHex(on ? 0xFFE14D : 0xffffff);
       cur.scale.setScalar(on ? 1.6 : 1);
       if (on && !was) pressAtPoint(cur.position);
