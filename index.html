@@ -633,7 +633,7 @@ const LV3 = [
   { speed:6.0, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 1.5;
-const LANE_X = 0.55, WALL_CLEAR = 0.5, REACH = 0.55, REACH_JUDGE = 0.8;
+const LANE_X = 0.55, WALL_CLEAR = 0.3, REACH = 0.55, REACH_JUDGE = 0.8;
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
 
@@ -736,8 +736,11 @@ function buildVR(THREE){
     const cuffMat = new THREE.MeshBasicMaterial({ color:col });
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 12, 28), cuffMat);
     cuff.position.z = 0.03;
-    group.add(fist, cuff);
-    return { hand, group, mat, baseCol:col, anchor:null, prev:new THREE.Vector3(), pos:new THREE.Vector3(), has:false, speed:0, cool:0, flash:0, flashCol:0 };
+    const flashMat = new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:0, depthWrite:false });
+    const flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 14), flashMat);
+    flashMesh.scale.set(1, 0.9, 1.3); flashMesh.position.z = -0.09;
+    group.add(fist, cuff, flashMesh);
+    return { hand, group, mat, flashMat, baseCol:col, anchor:null, prev:new THREE.Vector3(), pos:new THREE.Vector3(), has:false, speed:0, cool:0, flash:0, flashCol:0 };
   }
 
   /* preview (desktop) gloves: anchors follow the pointer */
@@ -886,19 +889,23 @@ function buildVR(THREE){
   const boxEdgeGeo = new THREE.EdgesGeometry(boxGeo);
   const faceGeo = new THREE.PlaneGeometry(0.4, 0.4);
   const barGeo = new THREE.PlaneGeometry(3.6, 0.56);
-  const wallGeo = new THREE.PlaneGeometry(1.0, 2.2);
-  const WALL_LABELS = ['좌 또는 우로!', '피하세요!'];
+  // SIDE wall: a single narrow centre pillar (0.6 m) across a wide, otherwise open frame.
+  // Step your head out to the left or right of the pillar to pass it.
+  const wallGeo = new THREE.PlaneGeometry(3.6, 2.4);
+  const WALL_LABELS = ['가운데 기둥'];
   const wallCache = {};
   function wallTex(label){
     if (wallCache[label]) return wallCache[label];
-    return wallCache[label] = ctex(512, 1100, (g, w, h) => {
+    return wallCache[label] = ctex(768, 512, (g, w, h) => {
       const gr = g.createLinearGradient(0, 0, 0, h);
       gr.addColorStop(0, '#00F0FF'); gr.addColorStop(1, '#FF2A85');
-      g.fillStyle = gr; g.globalAlpha = 0.8; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+      g.fillStyle = gr; g.fillRect(w / 2 - 64, 0, 128, h);   // 0.6 m pillar
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `900 110px ${FONT}`; g.fillText('SIDE!', w / 2, 160);
-      g.font = `900 72px ${FONT}`; g.fillText(label, w / 2, h / 2);
-      g.font = `900 130px ${FONT}`; g.fillText('← →', w / 2, h - 170);
+      g.font = `900 52px ${FONT}`;
+      g.fillText('◀ 왼쪽으로', 110, h / 2);
+      g.fillText('오른쪽으로 ▶', w - 110, h / 2);
+      g.fillStyle = '#FFE14D'; g.font = `900 34px ${FONT}`;
+      g.fillText('기둥을 피하세요!', w / 2, 56);
     });
   }
 
@@ -930,7 +937,7 @@ function buildVR(THREE){
   function addWall(){
     const label = WALL_LABELS[rand(WALL_LABELS.length)];
     const mesh = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map:wallTex(label), transparent:true, side:THREE.DoubleSide }));
-    mesh.position.set(0, 1.1, -18); scene.add(mesh);
+    mesh.position.set(0, 1.2, -18); scene.add(mesh);
     V3.barriers.push({ kind:'wall', mesh, z:-18, resolved:false, dead:false });
   }
   function spawnWave(L){
@@ -1101,8 +1108,11 @@ function buildVR(THREE){
       rec.prev.copy(rec.pos); rec.has = true;
       rec.cool = Math.max(0, rec.cool - dt);
       rec.flash = Math.max(0, rec.flash - dt);
-      rec.mat.emissive.setHex(rec.flash > 0 ? rec.flashCol : rec.baseCol);
-      rec.mat.emissiveIntensity = rec.flash > 0 ? 1.8 : 0.7;
+      // glove colour stays fixed; hit/miss feedback is a separate translucent overlay
+      rec.mat.emissive.setHex(rec.baseCol);
+      rec.mat.emissiveIntensity = 0.7;
+      rec.flashMat.color.setHex(rec.flash > 0 ? rec.flashCol : 0xffffff);
+      rec.flashMat.opacity = rec.flash > 0 ? 0.5 : 0;
     }
   }
   function updatePreview(dt){
@@ -1145,14 +1155,17 @@ function buildVR(THREE){
   }
 
   function updateButtons(gloves, dt){
-    for (const k in B){
-      const b = B[k];
-      b.cool = Math.max(0, b.cool - dt);
-      if (!b.mesh.visible || b.cool > 0) continue;
-      const bp = b.mesh.getWorldPosition(tmpB);
-      for (const rec of gloves){
-        if (rec.pos.distanceTo(bp) < 0.45){ b.cool = 0.6; b.onPress(); break; }
+    for (const k in B) B[k].cool = Math.max(0, B[k].cool - dt);
+    for (const rec of gloves){
+      // press only the NEAREST button, so touching Exit never also presses Start
+      let best = null, bd = 0.3;
+      for (const k in B){
+        const b = B[k];
+        if (!b.mesh.visible || b.cool > 0) continue;
+        const d = rec.pos.distanceTo(b.mesh.getWorldPosition(tmpB));
+        if (d < bd){ bd = d; best = b; }
       }
+      if (best){ best.cool = 0.6; best.onPress(); }
     }
   }
 
@@ -1208,14 +1221,15 @@ function buildVR(THREE){
   const pinchOn = [false, false];
   const pa = new THREE.Vector3(), pb = new THREE.Vector3();
   function pressAtPoint(p){
+    let best = null, bd = 1e9;
     for (const k in B){
       const b = B[k];
       if (!b.mesh.visible || b.cool > 0) continue;
       const bp = b.mesh.getWorldPosition(tmpB);
-      if (Math.abs(p.x - bp.x) < 0.38 && Math.abs(p.y - bp.y) < 0.16 && Math.abs(p.z - bp.z) < 0.5){
-        b.cool = 0.6; b.onPress(); return true;
-      }
+      const dx = Math.abs(p.x - bp.x), dy = Math.abs(p.y - bp.y), dz = Math.abs(p.z - bp.z);
+      if (dx < 0.38 && dy < 0.16 && dz < 0.5 && dx + dy + dz < bd){ bd = dx + dy + dz; best = b; }
     }
+    if (best){ best.cool = 0.6; best.onPress(); return true; }
     return false;
   }
   function updatePinch(){
@@ -1228,7 +1242,7 @@ function buildVR(THREE){
       ti.getWorldPosition(pa); tt.getWorldPosition(pb);
       const d = pa.distanceTo(pb);
       const was = pinchOn[i];
-      const on = was ? d < 0.045 : d < 0.025;       // hysteresis so a pinch doesn't flicker
+      const on = was ? d < 0.06 : d < 0.035;       // hysteresis so a pinch doesn't flicker
       cur.position.copy(pa).add(pb).multiplyScalar(0.5);
       cur.visible = true;
       cur.material.color.setHex(on ? 0xFFE14D : 0xffffff);
