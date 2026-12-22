@@ -1033,7 +1033,7 @@ function buildVR(THREE){
     V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
   }
   // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
-  const sideGeo = new THREE.BoxGeometry(0.6, 1.9, 0.12);
+  const sideGeo = new THREE.BoxGeometry(0.75, 1.9, 0.3);
   const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
   function addSide(laneArg){
     const lane = laneArg === undefined ? rand(3) - 1 : laneArg;
@@ -1041,8 +1041,8 @@ function buildVR(THREE){
     grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x2a0408, transparent:true, opacity:0.85 })));
     grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xff1744 })));
     const dodgeTxt = lane < 0 ? 'DODGE RIGHT →' : lane > 0 ? '← DODGE LEFT' : '← DODGE →';
-    const tag = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.34), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
-    tag.position.set(0, 1.1, 0.07); grp.add(tag);
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.14), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
+    tag.position.set(0, 1.1, 0.16); grp.add(tag);
     grp.position.set(lane * LANE_X, 1.0, -18);
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
@@ -1586,6 +1586,11 @@ function buildVR(THREE){
     redFlash.material.opacity = V3.redT * 0.45;
     if (V3.state === 'tut'){
       checkHits(gloves);
+      // practice targets drift in slowly and wait at the hit plane until you break them
+      for (const t of V3.targets){
+        if (!t.tut || t.dead || t.z >= HIT_Z) continue;
+        t.prevZ = t.z; t.z += 0.8 * dt; t.group.position.z = t.z;
+      }
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
       for (const b of V3.barriers){
         if (!b.tut || b.dead || b.resolved) continue;
