@@ -788,7 +788,11 @@ function buildVR(THREE){
   const hands = [0, 1].map(i => {
     const h = renderer.xr.getHand(i);
     h.userData.hand = null; h.userData.glove = null;
-    h.addEventListener('connected', e => { h.userData.hand = e.data.handedness === 'left' ? 'L' : 'R'; });
+    // 'left'/'right' from the device; if the device gives anything else, fall back to hand index (0 = L, 1 = R)
+    h.addEventListener('connected', e => {
+      const hd = e.data && e.data.handedness;
+      h.userData.hand = hd === 'left' ? 'L' : hd === 'right' ? 'R' : (i === 0 ? 'L' : 'R');
+    });
     scene.add(h);
     return h;
   });
