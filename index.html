@@ -1234,7 +1234,8 @@ function buildVR(THREE){
     const hand = V3.tutStep === 0 ? 'L' : 'R';
     addTarget(lane, hand, false);
     const t = V3.targets[V3.targets.length - 1];
-    t.tut = true; t.z = -1.0; t.group.position.z = -1.0;
+    t.tut = true;   // spawns far away and flies in to the hit plane
+    t.z = -18; t.group.position.z = -18;
     V3.tutT = 0;
     drawPanel();
   }
@@ -1440,6 +1441,10 @@ function buildVR(THREE){
   function update(dt, gloves){
     if (V3.state === 'tut'){
       checkHits(gloves);
+      for (const t of V3.targets){
+        if (!t.tut || t.dead || t.z >= HIT_Z) continue;
+        t.prevZ = t.z; t.z += 3.5 * dt; if (t.z > HIT_Z) t.z = HIT_Z; t.group.position.z = t.z;
+      }
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
       for (const b of V3.barriers){
         if (!b.tut || b.dead || b.resolved) continue;
@@ -1453,8 +1458,15 @@ function buildVR(THREE){
       }
       V3.barriers = V3.barriers.filter(b => !b.dead);
       const live = V3.targets.some(t => t.tut && !t.dead) || V3.barriers.some(b => b.tut && !b.dead);
-      if (live) V3.tutT = 0;
-      else {
+      if (live){
+        V3.tutT = 0; V3.tutWait = (V3.tutWait || 0) + dt;
+        if (V3.tutWait > 12){                                     // never stuck: clear the practice item and move on
+          for (const t of V3.targets) if (t.tut && !t.dead) removeTarget(t);
+          for (const b of V3.barriers) if (b.tut && !b.dead) removeBarrier(b);
+          V3.tutWait = 0;
+        }
+      } else {
+        V3.tutWait = 0;
         V3.tutT += dt;
         if (V3.tutStep >= 4){ if (V3.tutT > 1.5) startCount(); }
         else if (V3.tutT > 0.6){
