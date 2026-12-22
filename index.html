@@ -336,6 +336,7 @@ const SND = (() => {
     },
     setMuted(m){ M.muted = m; M.apply(); },
     setLevel(l){ M.music.level = l; M.music.bpm = BPMS[l]; },
+    trackLen(){ return fileBuf ? fileBuf.duration : 0; },   // seconds of your track (0 = no track)
     startMusic(){
       if (!ctx) return;
       const m = M.music; if (m.on) return;
@@ -666,6 +667,7 @@ const LV3 = [
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
+const MISS_LIMIT = 25;   // 25 misses = game over; otherwise the round runs until the song ends
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
 
@@ -924,13 +926,15 @@ function buildVR(THREE){
       g.font = `900 320px ${FONT}`; g.fillStyle = '#fff'; g.fillText(V3.countText, w / 2, h / 2 + 20);
     } else if (V3.state === 'play'){
       const acc = (V3.hits + V3.misses) ? Math.round(V3.hits / (V3.hits + V3.misses) * 100) + '%' : '--';
-      const cols = [['TIME', Math.max(0, Math.ceil(ROUND - V3.t)) + 's'], ['SCORE', V3.score.toLocaleString('ko-KR')], ['COMBO', '×' + V3.combo], ['ACC', acc]];
+      const cols = [['TIME', Math.max(0, Math.ceil(V3.round - V3.t)) + 's'], ['SCORE', V3.score.toLocaleString('ko-KR')], ['COMBO', '×' + V3.combo], ['ACC', acc]];
       cols.forEach(([lab, val], i) => {
         const x = 170 + i * 340;
         g.fillStyle = 'rgba(255,255,255,0.55)'; g.font = `800 34px ${FONT}`; g.fillText(lab, x, 190);
         g.fillStyle = i === 1 ? '#FFE14D' : (i === 0 ? '#00F0FF' : '#fff'); g.font = `900 110px ${FONT}`; g.fillText(val, x, 330);
       });
       g.fillStyle = '#FF2A85'; g.font = `900 52px ${FONT}`; g.fillText(LEVEL_NAMES[Math.max(0, V3.level)], w / 2, 520);
+      g.fillStyle = V3.misses >= MISS_LIMIT - 5 ? '#FF3B30' : 'rgba(255,255,255,0.8)'; g.font = `800 40px ${FONT}`;
+      g.fillText(`놓친 수 ${V3.misses} / ${MISS_LIMIT}`, w / 2, 610);
     } else if (V3.state === 'tut'){
       g.font = `900 84px ${FONT}`; g.fillStyle = '#fff'; g.fillText('연습 · 같은 색 블록을 치세요', w / 2, 130);
       const lines = [
@@ -990,7 +994,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -1178,13 +1182,14 @@ function buildVR(THREE){
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
+    V3.round = SND.trackLen() || ROUND; V3.failed = false;   // round lasts as long as your song
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
     setButtons(SETS.play); drawPanel();
     popupAt(new THREE.Vector3(0, 2.4, -2.0), 'START!', '#FFE14D', 0.3);
   }
-  function toEnd(){
+  function toEnd(fail){
     V3.state = 'end'; SND.stopMusic(); clearObjects();
     const att = V3.hits + V3.misses;
     const acc = att ? Math.round(V3.hits / att * 100) : 0;
@@ -1192,6 +1197,11 @@ function buildVR(THREE){
     const colorMap = { fire:'#FFE14D', mid:'#00F0FF', calm:'#b9ffd0' };
     V3.result = { badge:r.badge, title:r.title, body:r.body, color:colorMap[r.cls], score:V3.score.toLocaleString('ko-KR'),
       maxCombo:V3.maxCombo, acc, perfects:V3.perfects, relief:reliefIndex(acc, V3.maxCombo) };
+    if (fail){
+      V3.failed = true;
+      V3.result.badge = 'GAME OVER'; V3.result.title = `${MISS_LIMIT}번 놓쳤어요`; V3.result.color = '#FF3B30';
+      V3.result.body = ['다시 도전해서 노래 끝까지 버텨 보세요!'];
+    }
     setButtons(SETS.end); refreshToggles(); drawPanel();
   }
 
@@ -1352,8 +1362,13 @@ function buildVR(THREE){
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
       for (const b of V3.barriers){
         if (!b.tut || b.dead || b.resolved) continue;
-        b.z += 0.8 * dt; b.mesh.position.z = b.z;
-        if (b.z >= HIT_Z){ resolveBarrier(b); removeBarrier(b); }
+        if (b.z < HIT_Z){ b.z += 0.8 * dt; b.mesh.position.z = b.z; }
+        else {
+          // wait at the hit plane until you really dodge / duck; nothing counts against you here
+          const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
+          const ok = b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H;
+          if (ok){ resolveBarrier(b, true); removeBarrier(b); }
+        }
       }
       V3.barriers = V3.barriers.filter(b => !b.dead);
       const live = V3.targets.some(t => t.tut && !t.dead) || V3.barriers.some(b => b.tut && !b.dead);
@@ -1374,13 +1389,14 @@ function buildVR(THREE){
       else if (n !== V3.lastCount){ V3.lastCount = n; V3.countText = String(n); drawPanel(); }
     }
     if (V3.state === 'play'){
+      if (V3.misses >= MISS_LIMIT){ toEnd(true); return; }
       let gdt = dt;
       if (V3.hitStop > 0){ V3.hitStop -= dt; gdt = 0; }
       V3.t += gdt;
-      const left = ROUND - V3.t;
+      const left = V3.round - V3.t;
       if (left <= 0){ toEnd(); }
       else {
-        const li = V3.t < 20 ? 0 : (V3.t < 40 ? 1 : 2);
+        const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
         const L = LV3[li];
         if (SND.music.on){
