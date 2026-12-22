@@ -358,6 +358,12 @@ const SND = (() => {
         [523, 659, 784, 1046].forEach((f, i) => osc('square', f * (n >= 20 ? 1.5 : 1), t + i * 0.07, 0.14, 0.16, sfxBus));
       },
       miss(){ if (ctx) osc('sawtooth', 220, ctx.currentTime, 0.3, 0.22, sfxBus, 70); },
+      fanfare(){
+        if (!ctx) return; const t = ctx.currentTime;
+        [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => { const d = i < 5 ? 0.16 : 0.5; osc('square', f, t + i * 0.13, d, 0.2, sfxBus); osc('triangle', f / 2, t + i * 0.13, d, 0.18, sfxBus); });
+        noiseHit(t + 1.0, 0.6, 0.5, sfxBus, 'highpass', 6000);
+      },
+      buzz(){ if (!ctx) return; const t = ctx.currentTime; osc('sawtooth', 110, t, 0.9, 0.35, sfxBus, 55); osc('square', 115, t, 0.9, 0.2, sfxBus, 60); },
       duck(){ if (ctx) noiseHit(ctx.currentTime, 0.35, 0.6, sfxBus, 'bandpass', 400, 2400); },
       fail(){
         if (!ctx) return; const t = ctx.currentTime;
@@ -662,9 +668,9 @@ function update2D(dt){
 
 /* ===================== 3D WEBXR MODE (Three.js, loaded on demand) ===================== */
 const LV3 = [
-  { speed:3.2, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
-  { speed:4.6, steps:6, sec:0.8,  cross:0.42, barrier:0.14 },
-  { speed:5.2, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
+  { speed:3.6, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
+  { speed:5.0, steps:6, sec:0.8,  cross:0.42, barrier:0.14 },
+  { speed:5.8, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
@@ -1029,6 +1035,9 @@ function buildVR(THREE){
     const grp = new THREE.Group();
     grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
     grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
+    const dodgeTxt = lane < 0 ? 'DODGE RIGHT →' : lane > 0 ? '← DODGE LEFT' : '← DODGE →';
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.36), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
+    tag.position.set(0, 0.6, 0.01); grp.add(tag);
     grp.position.set(lane * LANE_X, 1.3, -18);
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
@@ -1057,12 +1066,16 @@ function buildVR(THREE){
       else if (t < 0.45) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
       else if (t < 0.7) alt(3, true);
       else if (t < 0.85) q.push(single(startH(), true));
-      else { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
+      else if (t < 0.93) { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
+      else { alt(3, false); q.push({ kind: 'side' }); q.push(single(startH(), true)); }
     } else {                                         // Fever: double punches, fast bursts, DUCK -> punch follow-up
-      if (t < 0.2) q.push({ kind:'double' });
+      if (t < 0.12) q.push({ kind:'double' });
+      else if (t < 0.2) { q.push({ kind:'duck' }); q.push({ kind:'double' }); }
+      else if (t < 0.3) alt(6, false);                       // 6-hit burst L-R-L-R-L-R
       else if (t < 0.35) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
       else if (t < 0.5) alt(4, true);
-      else if (t < 0.75){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
+      else if (t < 0.62){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
+      else if (t < 0.75){ alt(2, true); q.push({ kind:'side' }); q.push(single(startH(), true)); }
       else { alt(3, true); q.push(single(startH(), true)); }
     }
     return q;
@@ -1268,13 +1281,25 @@ function buildVR(THREE){
     V3.result = { badge:r.badge, title:r.title, body:r.body, color:colorMap[r.cls], score:V3.score.toLocaleString('ko-KR'),
       maxCombo:V3.maxCombo, acc, perfects:V3.perfects, relief:reliefIndex(acc, V3.maxCombo) };
     V3.result.misses = V3.misses;
+    V3.result.rank = acc >= 90 && V3.misses <= 5 ? 'S' : acc >= 75 ? 'A' : 'B';
     if (fail){
       V3.failed = true;
-      V3.result.badge = 'GAME OVER'; V3.result.title = `실패 · ${MISS_LIMIT}회 실수`; V3.result.color = '#FF3B30';
-      V3.result.body = ['다시 도전해서 노래 끝까지 버텨 보세요!'];
+      SND.sfx.buzz();
+      V3.result.badge = '💥 GAME OVER · 25회 실수 💥'; V3.result.title = '다시 도전!'; V3.result.color = '#FF3B30';
+      V3.result.body = ['노래가 끝나기 전에 25번 실수했어요.'];
     } else {
-      V3.result.badge = 'STAGE CLEAR'; V3.result.title = '완주 성공!'; V3.result.color = '#FFE14D';
-      V3.result.body = [`노래 끝까지 살아남았어요 · 실수 ${V3.misses} / ${MISS_LIMIT}`];
+      SND.sfx.fanfare();
+      // confetti / neon bursts in front of the player
+      const cols = [0x00f0ff, 0xff2a85, 0xffe14d, 0x7CFF6B];
+      for (let i = 0; i < 8; i++){
+        setTimeout(() => {
+          if (V3.state !== 'end') return;
+          const pos = new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.6 + Math.random() * 0.8, -1.4 - Math.random() * 0.6);
+          burst(pos, cols[i % cols.length], 70);
+        }, i * 260);
+      }
+      V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = `Rank ${V3.result.rank}`; V3.result.color = '#FFE14D';
+      V3.result.body = [`실수 ${V3.misses} / ${MISS_LIMIT} · 노래 끝까지 살아남았어요`];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
   }
