@@ -1033,8 +1033,8 @@ function buildVR(THREE){
   // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
   const sideGeo = new THREE.BoxGeometry(0.6, 1.9, 0.12);
   const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
-  function addSide(){
-    const lane = rand(3) - 1;
+  function addSide(laneArg){
+    const lane = laneArg === undefined ? rand(3) - 1 : laneArg;
     const grp = new THREE.Group();
     grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x2a0408, transparent:true, opacity:0.85 })));
     grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xff1744 })));
@@ -1131,7 +1131,11 @@ function buildVR(THREE){
     scene.add(s);
     V3.popups.push({ s, life:0, max:0.9, y0:pos.y });
   }
+  const MAX_SPARKS = 24, MAX_SHARDS = 120;
   function burst(pos, color, n){
+    while (V3.sparks.length >= MAX_SPARKS){            // cap: drop the oldest burst
+      const old = V3.sparks.shift(); scene.remove(old.p); old.p.geometry.dispose(); old.p.material.dispose();
+    }
     const geo = new THREE.BufferGeometry();
     const arr = new Float32Array(n * 3), vel = [];
     for (let i = 0; i < n; i++){
@@ -1145,15 +1149,19 @@ function buildVR(THREE){
     scene.add(p);
     V3.sparks.push({ p, vel, life:0, max:0.5 });
   }
+  // shared geometry and cached label textures stay; only the per-spawn materials are freed
+  function disposeTree(o){ if (!o) return; o.traverse(c => { if (c.material) c.material.dispose(); }); }
   function removeTarget(t){
-    t.dead = true; scene.remove(t.group);
+    if (t.dead) return;
+    t.dead = true; scene.remove(t.group); disposeTree(t.group);
   }
   function removeBarrier(b){
-    b.dead = true; scene.remove(b.mesh);
+    if (b.dead) return;
+    b.dead = true; scene.remove(b.mesh); disposeTree(b.mesh);
   }
   function clearObjects(){
-    for (const t of V3.targets) scene.remove(t.group);
-    for (const b of V3.barriers) scene.remove(b.mesh);
+    for (const t of V3.targets){ scene.remove(t.group); disposeTree(t.group); }
+    for (const b of V3.barriers){ scene.remove(b.mesh); disposeTree(b.mesh); }
     for (const p of V3.popups){ scene.remove(p.s); p.s.material.map.dispose(); p.s.material.dispose(); }
     for (const s of V3.sparks){ scene.remove(s.p); s.p.geometry.dispose(); s.p.material.dispose(); }
     for (const s of V3.shards){ scene.remove(s.m); s.m.material.dispose(); }
@@ -1164,6 +1172,9 @@ function buildVR(THREE){
   /* ---- shatter shards (a hit target breaks apart) ---- */
   const shardGeo = new THREE.BoxGeometry(0.16, 0.16, 0.05);
   function shatter(pos, color){
+    while (V3.shards.length + 16 > MAX_SHARDS){
+      const old = V3.shards.shift(); scene.remove(old.m); old.m.material.dispose();
+    }
     for (let i = 0; i < 16; i++){
       const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:1, depthWrite:false }));
       m.position.copy(pos);
@@ -1640,6 +1651,14 @@ function buildVR(THREE){
   }
 
   function frame(){
+    try { frameInner(); }
+    catch (e){
+      console.error(e);
+      const msg = (e && e.message) || String(e);
+      if (msg !== V3.lastErr){ V3.lastErr = msg; setStatus('오류: ' + msg); }
+    }
+  }
+  function frameInner(){
     const nowT = performance.now();
     const dt = Math.min(0.05, (nowT - V3.lastT) / 1000);
     V3.lastT = nowT;
@@ -1731,6 +1750,8 @@ function buildVR(THREE){
 let VR = null;
 const vrStatusEl = $('#vrStatus');
 function setStatus(text){ vrStatusEl.textContent = text; }
+window.addEventListener('error', e => setStatus('오류: ' + (e.message || e.error)));
+window.addEventListener('unhandledrejection', e => setStatus('오류: ' + ((e.reason && e.reason.message) || e.reason)));
 
 async function loadVR(){
   try {
