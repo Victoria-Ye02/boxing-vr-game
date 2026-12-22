@@ -668,8 +668,8 @@ const LV3 = [
 const HIT_Z = -0.95, ZONE_MIN = -1.35, ZONE_MAX = -0.7, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
 const MISS_LIMIT = 25;   // 25 misses = game over; otherwise the round runs until the song ends
-const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
-const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
+const COL3 = { L: 0x00f0ff, R: 0xff2020 };   // VR: left glove blue, right glove red
+const CSS3 = { L: '#00F0FF', R: '#FF2020' };
 
 function buildVR(THREE){
   const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
@@ -911,7 +911,7 @@ function buildVR(THREE){
       g.font = `900 92px ${FONT}`; g.fillStyle = '#fff'; g.fillText('NURSE PUNCH PARTY · 방법', w / 2, 110);
       const steps = [
         ['1', '엄지+검지를 붙여 START 누르기', '#00F0FF'],
-        ['2', '파란 블록은 왼손, 분홍 블록은 오른손으로 치기', '#FF2A85'],
+        ['2', '파란 블록은 왼손, 빨간 블록은 오른손으로 치기', '#FF2020'],
         ['3', '주황 상자는 머리를 옆으로 옮겨 피하기', '#FF6A00'],
         ['4', 'DUCK! 바는 머리를 낮춰서 피하기 (S 키 · 미리보기)', '#FFAA00'],
         ['5', '60초 동안 점수 얻기 · 나가기: 오른쪽 아래 Exit (또는 Esc)', '#FFE14D']
@@ -939,7 +939,7 @@ function buildVR(THREE){
       g.font = `900 84px ${FONT}`; g.fillStyle = '#fff'; g.fillText('연습 · 같은 색 블록을 치세요', w / 2, 130);
       const lines = [
         ['파란 블록 → 왼손으로 톡!', '#00F0FF'],
-        ['분홍 블록 → 오른손으로 톡!', '#FF2A85'],
+        ['빨간 블록 → 오른손으로 톡!', '#FF2020'],
         ['주황 상자 → 머리를 옆으로 옮겨 피하기!', '#FF6A00'],
         ['노란 DUCK 바 → 머리를 낮춰서 피하기!', '#FFAA00'],
         ['좋아요! 곧 시작해요', '#FFE14D']
