@@ -358,6 +358,8 @@ const SND = (() => {
         [523, 659, 784, 1046].forEach((f, i) => osc('square', f * (n >= 20 ? 1.5 : 1), t + i * 0.07, 0.14, 0.16, sfxBus));
       },
       miss(){ if (ctx) osc('sawtooth', 220, ctx.currentTime, 0.3, 0.22, sfxBus, 70); },
+      hover(){ if (ctx) osc('sine', 1400, ctx.currentTime, 0.05, 0.1, sfxBus); },
+      click(){ if (ctx){ const t = ctx.currentTime; osc('square', 880, t, 0.06, 0.16, sfxBus, 660); osc('triangle', 1760, t, 0.04, 0.1, sfxBus); } },
       fanfare(){
         if (!ctx) return; const t = ctx.currentTime;
         [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => { const d = i < 5 ? 0.16 : 0.5; osc('square', f, t + i * 0.13, d, 0.2, sfxBus); osc('triangle', f / 2, t + i * 0.13, d, 0.18, sfxBus); });
@@ -809,9 +811,9 @@ function buildVR(THREE){
 
   /* ---- buttons and panel ---- */
   function makeButton(text, x, y, z, color, onPress){
-    const btn = { text, onPress, cool:0, color, mesh:null };
+    const btn = { text, onPress, cool:0, color, mesh:null, near:false, aim:false, pressT:0 };
     btn.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.22), new THREE.MeshBasicMaterial({ transparent:true }));
-    btn.mesh.position.set(x, y, z); btn.mesh.visible = false;
+    btn.mesh.position.set(x, y, z); btn.mesh.visible = false; btn.mesh.userData.btn = btn;
     scene.add(btn.mesh);
     setBtnText(btn, text);
     return btn;
@@ -1206,16 +1208,69 @@ function buildVR(THREE){
     ln.visible = false; ln.renderOrder = 997; ln.frustumCulled = false; scene.add(ln); return ln;
   });
   // hover: a button grows slightly while a pinch point or glove is on top of it
+  function pressBtn(btn){
+    if (btn.cool > 0) return;                 // no double triggers (controller select + hand pinch)
+    btn.cool = 0.6; btn.pressT = 0.12;
+    SND.sfx.click();
+    btn.onPress();
+  }
+  // ---- controller laser + reticle (menus only) and raycast hover/select ----
+  const ctrlRaycaster = new THREE.Raycaster();
+  const ctrlO = new THREE.Vector3(), ctrlDir = new THREE.Vector3(), ctrlQ = new THREE.Quaternion();
+  const reticle = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 8), new THREE.MeshBasicMaterial({ color:0xffffff, depthTest:false }));
+  reticle.renderOrder = 1000; reticle.visible = false; scene.add(reticle);
+  function aimAt(c){
+    c.getWorldPosition(ctrlO); ctrlDir.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(ctrlQ));
+    ctrlRaycaster.set(ctrlO, ctrlDir);
+    const list = []; for (const k in B) if (B[k].mesh.visible) list.push(B[k].mesh);
+    if (!list.length) return null;
+    const hits = ctrlRaycaster.intersectObjects(list, false);
+    if (!hits.length) return null;
+    return { btn: hits[0].object.userData.btn, point: hits[0].point, dist: hits[0].distance };
+  }
+  const ctrls = [0, 1].map(i => {
+    const c = renderer.xr.getController(i);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
+      new THREE.LineBasicMaterial({ color:0x00f0ff, transparent:true, opacity:0.9 }));
+    line.visible = false; c.add(line); scene.add(c);
+    c.addEventListener('selectstart', () => { const h = aimAt(c); if (h && h.btn) pressBtn(h.btn); });
+    return { c, line };
+  });
+  function updateCtrlUI(dt){
+    const menu = V3.state === 'menu' || V3.state === 'end';
+    for (const k in B){ B[k].aim = false; }
+    let anyHit = null;
+    for (const k of ctrls){
+      const h = menu && k.c.visible ? aimAt(k.c) : null;
+      k.line.visible = menu && k.c.visible;
+      k.line.scale.z = h ? h.dist : 3;
+      if (h){ if (h.btn) h.btn.aim = true; anyHit = h; }
+    }
+    reticle.visible = !!anyHit;
+    if (anyHit) reticle.position.copy(anyHit.point);
+    for (const k in B){
+      const b = B[k];
+      if (!b.mesh.visible) continue;
+      const hot = b.near || b.aim;
+      if (hot && !b.wasHot) SND.sfx.hover();   // one tick on hover-enter
+      b.wasHot = hot;
+      if (b.pressT > 0) b.pressT -= dt;
+      const target = (hot ? 1.08 : 1) * (b.pressT > 0 ? 0.92 : 1);
+      const cur = b.mesh.scale.x;
+      b.mesh.scale.setScalar(cur + (target - cur) * Math.min(1, dt * 18));   // smooth reset
+    }
+  }
+
   function updateHover(gloves){
     const pts = [];
     for (const c of pinchCursors) if (c.userData.live) pts.push(c.position);
     for (const rec of gloves) pts.push(rec.pos);
     for (const k in B){
       const b = B[k];
-      if (!b.mesh.visible){ b.mesh.scale.setScalar(1); continue; }
+      if (!b.mesh.visible){ b.near = false; continue; }
       const bp = b.mesh.getWorldPosition(tmpB);
       const hot = pts.some(p => Math.abs(p.x - bp.x) < 0.4 && Math.abs(p.y - bp.y) < 0.18 && Math.abs(p.z - bp.z) < 0.9);
-      b.mesh.scale.setScalar(hot ? 1.12 : 1);
+      b.near = hot;
     }
   }
   function updateRays(gloves){
@@ -1520,7 +1575,7 @@ function buildVR(THREE){
         const d = rec.pos.distanceTo(b.mesh.getWorldPosition(tmpB));
         if (d < bd){ bd = d; best = b; }
       }
-      if (best){ best.cool = 0.6; best.onPress(); }
+      if (best) pressBtn(best);
     }
   }
 
@@ -1615,7 +1670,7 @@ function buildVR(THREE){
       // buttons are flat panels in front of you: ignore depth (z), since a pinch at arm's length is well in front of them
       if (dx < 0.4 && dy < 0.18 && dx + dy < bd){ bd = dx + dy; best = b; }
     }
-    if (best){ best.cool = 0.6; best.onPress(); return true; }
+    if (best){ pressBtn(best); return true; }
     return false;
   }
   function updatePinch(){
@@ -1647,7 +1702,7 @@ function buildVR(THREE){
     const hit = rc.intersectObjects(btns.map(b => b.mesh), false)[0];
     if (!hit) return;
     const btn = btns.find(b => b.mesh === hit.object);
-    if (btn){ btn.cool = 0.6; btn.onPress(); }
+    if (btn) pressBtn(btn);
   }
 
   function frame(){
@@ -1671,6 +1726,7 @@ function buildVR(THREE){
     previewAnchors.L.visible = previewAnchors.R.visible = !renderer.xr.isPresenting;
     updatePinch();
     updateHover(gloves);
+    updateCtrlUI(dt);
     updateRays(gloves);
     updateShards(dt);
     updateScene(dt);
