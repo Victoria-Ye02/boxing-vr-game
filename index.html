@@ -1336,6 +1336,7 @@ function buildVR(THREE){
     popupAt(p, '반대 손! ✗', '#FF3B30', 0.22);
   }
   function missTarget(t){
+    if (t.wronged){ removeTarget(t); return; }   // already counted as one mistake
     V3.misses++; V3.combo = 0;
     const p = t.group.position.clone(); p.y += 0.3;
     removeTarget(t);
@@ -1371,18 +1372,20 @@ function buildVR(THREE){
   }
   function checkHits(gloves){
     const R = V3.judge ? HIT_R_JUDGE : HIT_R;
-    for (const rec of gloves){
-      if (rec.cool > 0 || !rec.has) continue;
-      let same = null, sd = R, other = null, od = R;
-      for (const t of V3.targets){
-        if (t.dead) continue;   // no depth limit: any block the fist touches breaks
-        const z0 = t.prevZ === undefined ? t.z : t.prevZ;
+    // each block is decided by the ONE glove closest to it, so the other hand hanging nearby cannot break it
+    for (const t of V3.targets.slice()){
+      if (t.dead || t.wronged) continue;   // touched by the wrong colour: it stays whole
+      const z0 = t.prevZ === undefined ? t.z : t.prevZ;
+      let near = null, nd = R;
+      for (const rec of gloves){
+        if (!rec.has) continue;
         const d = sweptDist(rec.prev, rec.pos, t.group.position.x, t.group.position.y, z0, t.z);
-        if (t.hand === rec.hand){ if (d < sd){ sd = d; same = t; } }
-        else if (!t.wronged && d < od){ od = d; other = t; }
+        if (d < nd){ nd = d; near = rec; }
       }
-      if (same){ registerHit(same, rec); rec.cool = 0.06; }
-      else if (other){ other.wronged = true; registerWrong(rec); rec.cool = 0.06; }   // wrong colour: stays whole, counted once
+      if (!near || near.cool > 0) continue;
+      if (t.hand === near.hand) registerHit(t, near);
+      else { t.wronged = true; registerWrong(near); }
+      near.cool = 0.06;
     }
   }
 
