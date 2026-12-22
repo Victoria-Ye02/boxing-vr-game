@@ -821,6 +821,8 @@ function buildVR(THREE){
     volUp:  makeButton('🔊 +', 1.5, 1.25, -1.2, '#FFE14D', () => { SND.volume = Math.min(1, +(SND.volume + 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
     volDn:  makeButton('🔉 −', 1.5, 0.9, -1.2, '#FFE14D', () => { SND.volume = Math.max(0, +(SND.volume - 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
     judge:  makeButton('👁 Judge OFF', -1.5, 0.55, -1.2, '#FFE14D', () => { V3.judge = !V3.judge; setButtons(V3.set); refreshToggles(); }),
+    gear:   makeButton('⚙ 설정', -1.5, 1.25, -1.2, '#00F0FF', () => { V3.settingsOpen = !V3.settingsOpen; setButtons(V3.set); refreshToggles(); drawPanel(); }),
+    setClose: makeButton('닫기 · Close', 0, 0.36, -1.0, '#FF2A85', () => { V3.settingsOpen = false; setButtons(V3.set); refreshToggles(); drawPanel(); }),
     jHit:   makeButton('심판 ✓ 타격', -0.62, 0.7, -1.0, '#00F0FF', () => judge3Hit()),
     jDodge: makeButton('심판 ✓ 통과', 0, 0.7, -1.0, '#FFAA00', () => judge3Dodge()),
     jMiss:  makeButton('심판 ✗ 실패', 0.62, 0.7, -1.0, '#FF3B30', () => judge3Miss())
@@ -830,6 +832,7 @@ function buildVR(THREE){
     setBtnText(B.sfx, `SFX ${SND.sfxOn ? 'ON' : 'OFF'}`);
     setBtnText(B.volUp, '🔊 +');
     setBtnText(B.volDn, `🔉 − ${Math.round(SND.volume * 100)}%`);
+    setBtnText(B.judge, `👁 심판 ${V3.judge ? 'ON' : 'OFF'}`);
   }
   const SETS = {
     menu:  [B.start, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge],
@@ -837,12 +840,23 @@ function buildVR(THREE){
     play:  [B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge],
     end:   [B.again, B.next, B.exit, B.music, B.sfx, B.volUp, B.volDn, B.judge]
   };
+  // music / sfx / volume / judge live in one ⚙ 설정 panel instead of cluttering the sides
+  const SETTING_KEYS = ['music', 'sfx', 'volUp', 'volDn', 'judge'];
+  const SETTING_POS = { music:[0, 1.42], sfx:[0, 1.16], judge:[0, 0.9], volDn:[-0.42, 0.62], volUp:[0.42, 0.62], setClose:[0, 0.36] };
   function setButtons(set){
     V3.set = set;
+    if (V3.settingsOpen){
+      for (const k in B){
+        const on = !!SETTING_POS[k];
+        B[k].mesh.visible = on;
+        if (on) B[k].mesh.position.set(SETTING_POS[k][0], SETTING_POS[k][1], -1.0);
+      }
+      return;
+    }
     // during play, Exit moves to a low-right corner so it never sits in the punch zone
     if (B.exit) B.exit.mesh.position.set(...(V3.state === 'play' ? [1.5, 0.55, -1.2] : [0, 0.7, -1.0]));
     const extra = (V3.state === 'play' && V3.judge) ? [B.jHit, B.jDodge, B.jMiss] : [];
-    const all = set.concat(extra);
+    const all = set.filter(b => !SETTING_KEYS.includes(Object.keys(B).find(k => B[k] === b))).concat(extra, [B.gear]);
     for (const k in B) B[k].mesh.visible = all.includes(B[k]);
   }
   function judge3Hit(){
@@ -884,7 +898,14 @@ function buildVR(THREE){
     g.fillStyle = 'rgba(10,12,28,0.84)'; rr(g, 8, 8, w - 16, h - 16, 48); g.fill();
     g.strokeStyle = 'rgba(0,240,255,0.7)'; g.lineWidth = 6; g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-    if (V3.state === 'menu'){
+    if (V3.settingsOpen){
+      g.font = `900 92px ${FONT}`; g.fillStyle = '#00F0FF'; g.fillText('⚙ 설정', w / 2, 150);
+      g.fillStyle = '#fff'; g.font = `700 44px ${FONT}`;
+      g.fillText(`음악: ${SND.musicOn ? 'ON' : 'OFF'}   ·   효과음: ${SND.sfxOn ? 'ON' : 'OFF'}`, w / 2, 290);
+      g.fillText(`볼륨: ${Math.round(SND.volume * 100)}%   ·   심판 모드: ${V3.judge ? 'ON' : 'OFF'}`, w / 2, 380);
+      g.fillStyle = 'rgba(255,255,255,0.7)'; g.font = `600 32px ${FONT}`;
+      g.fillText('아래 버튼으로 바꾸고 닫기를 누르세요', w / 2, 500);
+    } else if (V3.state === 'menu'){
       g.font = `900 92px ${FONT}`; g.fillStyle = '#fff'; g.fillText('NURSE PUNCH PARTY · 방법', w / 2, 110);
       const steps = [
         ['1', '엄지+검지를 붙여 START 누르기', '#00F0FF'],
@@ -967,7 +988,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
