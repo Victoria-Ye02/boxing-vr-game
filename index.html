@@ -936,12 +936,14 @@ function buildVR(THREE){
       const lines = [
         ['파란 블록 → 왼손으로 톡!', '#00F0FF'],
         ['분홍 블록 → 오른손으로 톡!', '#FF2A85'],
+        ['주황 상자 → 머리를 옆으로 옮겨 피하기!', '#FF6A00'],
+        ['노란 DUCK 바 → 머리를 낮춰서 피하기!', '#FFAA00'],
         ['좋아요! 곧 시작해요', '#FFE14D']
       ];
-      const [txt, col] = lines[Math.min(V3.tutStep, 2)];
+      const [txt, col] = lines[Math.min(V3.tutStep, 4)];
       g.fillStyle = col; g.font = `900 74px ${FONT}`; g.fillText(txt, w / 2, 340);
       g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `600 36px ${FONT}`; g.fillText('블록 색 = 손 색 · 블록에 손을 가져다 대기', w / 2, 460);
-      g.fillStyle = '#fff'; g.font = `800 40px ${FONT}`; g.fillText(`${Math.min(V3.tutStep + 1, 2)} / 2`, w / 2, 580);
+      g.fillStyle = '#fff'; g.font = `800 40px ${FONT}`; g.fillText(`${Math.min(V3.tutStep + 1, 4)} / 4`, w / 2, 580);
     } else if (V3.state === 'end'){
       const r = V3.result;
       g.fillStyle = r.color; g.font = `900 56px ${FONT}`; g.fillText(r.badge, w / 2, 110);
@@ -1141,7 +1143,28 @@ function buildVR(THREE){
     V3.tutStep = 0; V3.tutT = 0;
     SND.setLevel(0); SND.startMusic();
     setButtons(SETS.count); drawPanel();
-    spawnTutTarget();
+    spawnTutStep();
+  }
+  function spawnTutStep(){
+    const s = V3.tutStep;
+    if (s < 2) spawnTutTarget();
+    else spawnTutBarrier(s === 2 ? 'side' : 'duck');
+    V3.tutT = 0;
+    drawPanel();
+  }
+  // step 2: orange cube in the centre lane (step your head out to pass); step 3: overhead DUCK bar
+  function spawnTutBarrier(kind){
+    if (kind === 'side'){
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
+      grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
+      grp.position.set(0, 1.3, -3.0); scene.add(grp);
+      V3.barriers.push({ kind:'side', lane:0, mesh:grp, z:-3.0, resolved:false, dead:false, tut:true });
+    } else {
+      const mesh = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ map:barTex(BARRIER_LABELS[0]), transparent:true, side:THREE.DoubleSide }));
+      mesh.position.set(0, BAR_Y, -3.0); scene.add(mesh);
+      V3.barriers.push({ kind:'duck', mesh, z:-3.0, resolved:false, dead:false, tut:true });
+    }
   }
   function spawnTutTarget(){
     // step 0: blue block in the left lane (left hand); step 1: pink block in the right lane (right hand)
@@ -1326,14 +1349,21 @@ function buildVR(THREE){
   function update(dt, gloves){
     if (V3.state === 'tut'){
       checkHits(gloves);
-      const live = V3.targets.some(t => t.tut && !t.dead);
+      // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
+      for (const b of V3.barriers){
+        if (!b.tut || b.dead || b.resolved) continue;
+        b.z += 0.8 * dt; b.mesh.position.z = b.z;
+        if (b.z >= HIT_Z){ resolveBarrier(b); removeBarrier(b); }
+      }
+      V3.barriers = V3.barriers.filter(b => !b.dead);
+      const live = V3.targets.some(t => t.tut && !t.dead) || V3.barriers.some(b => b.tut && !b.dead);
       if (live) V3.tutT = 0;
       else {
         V3.tutT += dt;
-        if (V3.tutStep >= 2){ if (V3.tutT > 1.5) startCount(); }
+        if (V3.tutStep >= 4){ if (V3.tutT > 1.5) startCount(); }
         else if (V3.tutT > 0.6){
           V3.tutStep++; V3.tutT = 0;
-          if (V3.tutStep < 2) spawnTutTarget(); else drawPanel();
+          if (V3.tutStep < 4) spawnTutStep(); else drawPanel();
         }
       }
     }
