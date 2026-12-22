@@ -1116,6 +1116,19 @@ function buildVR(THREE){
     const ln = new THREE.Line(geo, new THREE.LineBasicMaterial({ color:0xffffff, transparent:true, opacity:0.8, depthTest:false }));
     ln.visible = false; ln.renderOrder = 997; ln.frustumCulled = false; scene.add(ln); return ln;
   });
+  // hover: a button grows slightly while a pinch point or glove is on top of it
+  function updateHover(gloves){
+    const pts = [];
+    for (const c of pinchCursors) if (c.userData.live) pts.push(c.position);
+    for (const rec of gloves) pts.push(rec.pos);
+    for (const k in B){
+      const b = B[k];
+      if (!b.mesh.visible){ b.mesh.scale.setScalar(1); continue; }
+      const bp = b.mesh.getWorldPosition(tmpB);
+      const hot = pts.some(p => Math.abs(p.x - bp.x) < 0.4 && Math.abs(p.y - bp.y) < 0.18 && Math.abs(p.z - bp.z) < 0.9);
+      b.mesh.scale.setScalar(hot ? 1.12 : 1);
+    }
+  }
   function updateRays(gloves){
     for (let i = 0; i < 2; i++){
       const ln = rayLines[i], cur = pinchCursors[i], rec = gloves[i];
@@ -1458,13 +1471,14 @@ function buildVR(THREE){
       const ti = h.joints && h.joints['index-finger-tip'];
       const tt = h.joints && h.joints['thumb-tip'];
       const cur = pinchCursors[i];
-      if (!ti || !tt || !ti.visible || !tt.visible){ cur.visible = false; pinchOn[i] = false; continue; }
+      if (!ti || !tt || !ti.visible || !tt.visible){ cur.visible = false; cur.userData.live = false; pinchOn[i] = false; continue; }
       ti.getWorldPosition(pa); tt.getWorldPosition(pb);
       const d = pa.distanceTo(pb);
       const was = pinchOn[i];
-      const on = was ? d < 0.06 : d < 0.035;       // hysteresis so a pinch doesn't flicker
+      const on = was ? d < 0.07 : d < 0.045;       // hysteresis so a pinch doesn't flicker; looser for real hands
       cur.position.copy(pa).add(pb).multiplyScalar(0.5);
       cur.visible = false;   // no pinch dot on the hand (it changed colour over the glove); the aim line shows the target
+      cur.userData.live = true;
       cur.material.color.setHex(on ? 0xFFE14D : 0xffffff);
       cur.scale.setScalar(on ? 1.6 : 1);
       if (on && !was) pressAtPoint(cur.position);
@@ -1495,6 +1509,7 @@ function buildVR(THREE){
     // desktop preview gloves must not appear inside VR (they overlapped the real hand gloves and made them flicker colour)
     previewAnchors.L.visible = previewAnchors.R.visible = !renderer.xr.isPresenting;
     updatePinch();
+    updateHover(gloves);
     updateRays(gloves);
     updateShards(dt);
     updateScene(dt);
