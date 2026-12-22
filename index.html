@@ -758,7 +758,7 @@ function buildVR(THREE){
   /* ---- buttons and panel ---- */
   function makeButton(text, x, y, z, color, onPress){
     const btn = { text, onPress, cool:0, color, mesh:null };
-    btn.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.175), new THREE.MeshBasicMaterial({ transparent:true }));
+    btn.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.22), new THREE.MeshBasicMaterial({ transparent:true }));
     btn.mesh.position.set(x, y, z); btn.mesh.visible = false;
     scene.add(btn.mesh);
     setBtnText(btn, text);
@@ -777,18 +777,18 @@ function buildVR(THREE){
     if (old) old.dispose();
   }
   const B = {
-    start:  makeButton('START · 시작', 0, 1.0, -1.5, '#00F0FF', () => startCount()),
-    again:  makeButton('Play Again · 다시', -0.33, 1.0, -1.5, '#00F0FF', () => startCount()),
-    next:   makeButton('Next Player · 다음', 0.33, 1.0, -1.5, '#FF2A85', () => toMenu()),
-    exit:   makeButton('Exit VR · 나가기', 0, 0.74, -1.5, '#FFE14D', () => exitVR()),
-    music:  makeButton('♪ 음악 ON', -1.7, 1.25, -1.5, '#00F0FF', () => { SND.musicOn = !SND.musicOn; SND.apply(); refreshToggles(); }),
-    sfx:    makeButton('SFX ON', -1.7, 0.95, -1.5, '#FF2A85', () => { SND.sfxOn = !SND.sfxOn; SND.apply(); refreshToggles(); }),
-    volUp:  makeButton('🔊 +', 1.7, 1.25, -1.5, '#FFE14D', () => { SND.volume = Math.min(1, +(SND.volume + 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
-    volDn:  makeButton('🔉 −', 1.7, 0.95, -1.5, '#FFE14D', () => { SND.volume = Math.max(0, +(SND.volume - 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
-    judge:  makeButton('👁 Judge OFF', -1.7, 0.65, -1.5, '#FFE14D', () => { V3.judge = !V3.judge; setButtons(V3.set); refreshToggles(); }),
-    jHit:   makeButton('심판 ✓ 타격', -0.62, 0.7, -1.2, '#00F0FF', () => judge3Hit()),
-    jDodge: makeButton('심판 ✓ 통과', 0, 0.7, -1.2, '#FFAA00', () => judge3Dodge()),
-    jMiss:  makeButton('심판 ✗ 실패', 0.62, 0.7, -1.2, '#FF3B30', () => judge3Miss())
+    start:  makeButton('START · 시작', 0, 1.05, -1.0, '#00F0FF', () => startCount()),
+    again:  makeButton('Play Again · 다시', -0.42, 1.05, -1.0, '#00F0FF', () => startCount()),
+    next:   makeButton('Next Player · 다음', 0.42, 1.05, -1.0, '#FF2A85', () => toMenu()),
+    exit:   makeButton('Exit VR · 나가기', 0, 0.7, -1.0, '#FFE14D', () => exitVR()),
+    music:  makeButton('♪ 음악 ON', -1.5, 1.25, -1.2, '#00F0FF', () => { SND.musicOn = !SND.musicOn; SND.apply(); refreshToggles(); }),
+    sfx:    makeButton('SFX ON', -1.5, 0.9, -1.2, '#FF2A85', () => { SND.sfxOn = !SND.sfxOn; SND.apply(); refreshToggles(); }),
+    volUp:  makeButton('🔊 +', 1.5, 1.25, -1.2, '#FFE14D', () => { SND.volume = Math.min(1, +(SND.volume + 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
+    volDn:  makeButton('🔉 −', 1.5, 0.9, -1.2, '#FFE14D', () => { SND.volume = Math.max(0, +(SND.volume - 0.1).toFixed(2)); SND.apply(); refreshToggles(); }),
+    judge:  makeButton('👁 Judge OFF', -1.5, 0.55, -1.2, '#FFE14D', () => { V3.judge = !V3.judge; setButtons(V3.set); refreshToggles(); }),
+    jHit:   makeButton('심판 ✓ 타격', -0.62, 0.7, -1.0, '#00F0FF', () => judge3Hit()),
+    jDodge: makeButton('심판 ✓ 통과', 0, 0.7, -1.0, '#FFAA00', () => judge3Dodge()),
+    jMiss:  makeButton('심판 ✗ 실패', 0.62, 0.7, -1.0, '#FF3B30', () => judge3Miss())
   };
   function refreshToggles(){
     setBtnText(B.music, `♪ 음악 ${SND.musicOn ? 'ON' : 'OFF'}`);
@@ -1151,7 +1151,7 @@ function buildVR(THREE){
       if (!b.mesh.visible || b.cool > 0) continue;
       const bp = b.mesh.getWorldPosition(tmpB);
       for (const rec of gloves){
-        if (rec.pos.distanceTo(bp) < 0.3){ b.cool = 0.6; b.onPress(); break; }
+        if (rec.pos.distanceTo(bp) < 0.45){ b.cool = 0.6; b.onPress(); break; }
       }
     }
   }
