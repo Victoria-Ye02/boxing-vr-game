@@ -1007,9 +1007,9 @@ function buildVR(THREE){
   }
 
   /* ---- shatter shards (a hit target breaks apart) ---- */
-  const shardGeo = new THREE.BoxGeometry(0.09, 0.09, 0.03);
+  const shardGeo = new THREE.BoxGeometry(0.16, 0.16, 0.05);
   function shatter(pos, color){
-    for (let i = 0; i < 12; i++){
+    for (let i = 0; i < 16; i++){
       const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:1, depthWrite:false }));
       m.position.copy(pos);
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() * 0.6 + 0.2).normalize().multiplyScalar(1.5 + Math.random() * 2.5);
