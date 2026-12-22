@@ -358,6 +358,12 @@ const SND = (() => {
         [523, 659, 784, 1046].forEach((f, i) => osc('square', f * (n >= 20 ? 1.5 : 1), t + i * 0.07, 0.14, 0.16, sfxBus));
       },
       miss(){ if (ctx) osc('sawtooth', 220, ctx.currentTime, 0.3, 0.22, sfxBus, 70); },
+      fanfare(){
+        if (!ctx) return; const t = ctx.currentTime;
+        [523, 659, 784, 1046, 784, 1046, 1318].forEach((f, i) => { const d = i < 5 ? 0.16 : 0.5; osc('square', f, t + i * 0.13, d, 0.2, sfxBus); osc('triangle', f / 2, t + i * 0.13, d, 0.18, sfxBus); });
+        noiseHit(t + 1.0, 0.6, 0.5, sfxBus, 'highpass', 6000);
+      },
+      buzz(){ if (!ctx) return; const t = ctx.currentTime; osc('sawtooth', 110, t, 0.9, 0.35, sfxBus, 55); osc('square', 115, t, 0.9, 0.2, sfxBus, 60); },
       duck(){ if (ctx) noiseHit(ctx.currentTime, 0.35, 0.6, sfxBus, 'bandpass', 400, 2400); },
       fail(){
         if (!ctx) return; const t = ctx.currentTime;
@@ -390,6 +396,7 @@ const SND = (() => {
     if (s % 2 === 0) noiseHit(t, 0.05, s % 4 === 2 ? 0.22 : 0.12, musicBus, 'highpass', 7500); // off-beat hats
     else if (lvl >= 1) noiseHit(t, 0.03, 0.07, musicBus, 'highpass', 9000);            // 16th hats in Level 2+
     if (s % 2 === 0) osc('sawtooth', BASS[(abs / 2) % 8], t, d16 * 1.8, 0.22, musicBus, null, 'lowpass', 420); // bass
+    if (lvl === 2 && s % 2 === 1) osc('sawtooth', ARP[(abs / 2) % 8] * 2, t, d16 * 1.3, 0.07, musicBus, null, 'lowpass', 2600); // fever lead
     if (lvl === 0){
       if (s % 2 === 0) osc('square', ARP[(abs / 2) % 8], t, d16 * 1.8, 0.05, musicBus, null, 'lowpass', 3000);
     } else {
@@ -660,12 +667,10 @@ function update2D(dt){
 }
 
 /* ===================== 3D WEBXR MODE (Three.js, loaded on demand) ===================== */
-// phase 1 = 0–25%, phase 2 = 25–60%, phase 3 = 60–100% of the song
-// phase 1 = 0–30% easy, phase 2 = 30–65% medium, phase 3 = 65–100% hard
 const LV3 = [
-  { speed:3.2, steps:8, sec:0.85, cross:0.00, obsEvery:9.5 },
-  { speed:4.2, steps:8, sec:0.55, cross:0.30, obsEvery:6.0 },
-  { speed:5.2, steps:4, sec:0.38, cross:0.45, obsEvery:4.5 }
+  { speed:3.6, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
+  { speed:5.0, steps:6, sec:0.8,  cross:0.42, barrier:0.14 },
+  { speed:5.8, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
 const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
@@ -961,7 +966,7 @@ function buildVR(THREE){
       g.fillStyle = '#fff'; g.font = `900 64px ${FONT}`; g.fillText(r.title, w / 2, 210);
       g.font = `600 36px ${FONT}`; g.fillStyle = 'rgba(255,255,255,0.85)';
       r.body.forEach((line, i) => g.fillText(line, w / 2, 290 + i * 48));
-      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['PERFECT', r.perfects]];
+      const stats = [['SCORE', r.score], ['MAX COMBO', '×' + r.maxCombo], ['ACCURACY', r.acc + '%'], ['MISTAKES', `${r.misses} / ${MISS_LIMIT}`]];
       stats.forEach(([lab, val], i) => {
         const x = 170 + i * 340;
         g.fillStyle = 'rgba(255,255,255,0.55)'; g.font = `800 28px ${FONT}`; g.fillText(lab, x, 425);
@@ -1001,15 +1006,10 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, slot:0, lastTargetSlot:-99, restUntil:0, queue:[], genHist:[], pairs:{}, pairSeq:0, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
-  function addTarget(lane, hand, cross, capped){
-    const h = V3.genHist, n = h.length;
-    if (capped && n >= 2 && h[n - 1] === hand && h[n - 2] === hand){   // never 3 of the same hand in a row
-      hand = hand === 'L' ? 'R' : 'L'; lane = hand === 'L' ? -1 : 1; cross = false;
-    }
-    h.push(hand); if (h.length > 4) h.shift();
+  function addTarget(lane, hand, cross){
     const label = LABELS[rand(LABELS.length)];
     const grp = new THREE.Group();
     const body = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color:0x0a0c1c }));
@@ -1028,58 +1028,81 @@ function buildVR(THREE){
     V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
   }
   // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
-  const sideGeo = new THREE.BoxGeometry(0.55, 1.55, 0.25);
+  const sideGeo = new THREE.BoxGeometry(0.7, 0.7, 0.7);
   const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
-  function addSide(laneArg){
-    const lane = laneArg === undefined ? rand(3) - 1 : laneArg;
+  function addSide(){
+    const lane = rand(3) - 1;
     const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x2a0408 })));
-    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xff1744 })));
+    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
+    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
     const dodgeTxt = lane < 0 ? 'DODGE RIGHT →' : lane > 0 ? '← DODGE LEFT' : '← DODGE →';
-    const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.1), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
-    tag.position.set(0, 0.98, 0.14); grp.add(tag);
-    grp.position.set(lane * LANE_X, 1.0, -18);
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.36), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
+    tag.position.set(0, 0.6, 0.01); grp.add(tag);
+    grp.position.set(lane * LANE_X, 1.3, -18);
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
   }
-  // a target spawn; never more than 2 targets of the same hand in a row
-  function spawnT(lane, hand, cross){
-    addTarget(lane, hand, cross && lane !== 0, true);
-    V3.lastTargetT = V3.t;
-  }
-  const randHand = () => (Math.random() < 0.5 ? 'L' : 'R');
-  function timedSpawn(fn, at){ V3.follow.push({ at, fn }); }
-  // double punch (L + R together); waits a beat if the last two targets were the same hand
-  function spawnDoubleSafe(){
+  // ---- structured pattern spawner: max 2 same-hand targets in a row, fixed height, clean gaps around barriers ----
+  function pickHand(want){
     const h = V3.genHist, n = h.length;
-    if (n >= 2 && h[n - 1] === h[n - 2]){ timedSpawn(spawnDoubleSafe, V3.t + 0.25); return; }
-    addTarget(-1, 'L', false); addTarget(1, 'R', false); V3.lastTargetT = V3.t;
+    if (n >= 2 && h[n - 1] === want && h[n - 2] === want) return want === 'L' ? 'R' : 'L';
+    return want;
+  }
+  function single(want, cross){
+    const hand = pickHand(want);
+    V3.genHist.push(hand); if (V3.genHist.length > 4) V3.genHist.shift();
+    const lane = cross ? (hand === 'L' ? 1 : -1) : (hand === 'L' ? (Math.random() < 0.3 ? 0 : -1) : (Math.random() < 0.3 ? 0 : 1));
+    return { kind:'t', hand, lane, cross: !!cross };
+  }
+  function makePattern(li){
+    const q = [], r = Math.random, startH = () => (r() < 0.5 ? 'L' : 'R'), flip = h => (h === 'L' ? 'R' : 'L');
+    const alt = (n, cross) => { let h = startH(); for (let i = 0; i < n; i++){ q.push(single(h, cross && r() < 0.5)); h = flip(h); } };
+    const t = r();
+    if (li === 0){                                   // Warm Up: alternating rhythm, one-two combos
+      if (t < 0.5) alt(4, false);
+      else { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false)); }
+    } else if (li === 1){                            // Cross & Combo: 3-hit combos, cross punches, DUCK / SIDE
+      if (t < 0.25) alt(4, false);
+      else if (t < 0.45) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
+      else if (t < 0.7) alt(3, true);
+      else if (t < 0.85) q.push(single(startH(), true));
+      else if (t < 0.93) { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
+      else { alt(3, false); q.push({ kind: 'side' }); q.push(single(startH(), true)); }
+    } else {                                         // Fever: double punches, fast bursts, DUCK -> punch follow-up
+      if (t < 0.12) q.push({ kind:'double' });
+      else if (t < 0.2) { q.push({ kind:'duck' }); q.push({ kind:'double' }); }
+      else if (t < 0.3) alt(6, false);                       // 6-hit burst L-R-L-R-L-R
+      else if (t < 0.35) { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false), single(flip(a), false)); }
+      else if (t < 0.5) alt(4, true);
+      else if (t < 0.62){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
+      else if (t < 0.75){ alt(2, true); q.push({ kind:'side' }); q.push(single(startH(), true)); }
+      else { alt(3, true); q.push(single(startH(), true)); }
+    }
+    return q;
+  }
+  // one spawn slot = one beat-step of the level's cadence; gap ≈ 0.8 s of clear space
+  function slotGap(L){
+    const bpm = SND.music.on ? SND.music.bpm : 0;
+    const slotSec = bpm ? L.steps * 60 / bpm / 4 : L.sec;
+    return Math.max(1, Math.ceil(0.8 / slotSec));
   }
   function spawnWave(L){
-    if (V3.t < V3.restUntil) return;                            // clean space around a DUCK! bar
-    const r = Math.random(), easy = V3.level === 0;
-    if (!easy && r < 0.10){                                     // medium/hard: double punch, both fists together
-      spawnDoubleSafe();
-    } else if (!easy && r < 0.28){                              // medium/hard: rapid 4-hit burst, random hands
-      for (let i = 0; i < 4; i++) timedSpawn(() => { const hd = randHand(); spawnT(hd === 'L' ? -1 : 1, hd, false); }, V3.t + i * 0.25);
+    V3.slot++;
+    if (!V3.queue.length) V3.queue = makePattern(V3.level);
+    const ev = V3.queue[0], gap = slotGap(L);
+    if (ev.kind === 'duck' || ev.kind === 'side'){
+      if (V3.slot - V3.lastTargetSlot < gap) return;   // clear space BEFORE a barrier
+    } else if (V3.slot < V3.restUntil) return;          // clear space AFTER a barrier
+    V3.queue.shift();
+    if (ev.kind === 'duck'){ addBarrier(); V3.restUntil = V3.slot + gap; }
+    else if (ev.kind === 'side'){ addSide(); V3.restUntil = V3.slot + gap; }
+    else if (ev.kind === 'double'){
+      V3.pairSeq++;
+      addTarget(-1, 'L', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+      addTarget(1, 'R', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+      V3.lastTargetSlot = V3.slot;
     } else {
-      const hand = randHand(), cross = Math.random() < L.cross;
-      const lane = cross ? (hand === 'L' ? 1 : -1) : (Math.random() < 0.25 ? 0 : (hand === 'L' ? -1 : 1));
-      spawnT(lane, hand, cross);
-    }
-  }
-  // obstacles every 4–5 s: a DUCK! bar (clean space before and after), or a side wall with punches on the open side
-  function spawnObstacle(){
-    const L = LV3[V3.level] || LV3[0];
-    V3.nextObs = V3.t + L.obsEvery;
-    if (V3.level === 0 || Math.random() < 0.5){
-      V3.restUntil = V3.t + 0.8;
-      timedSpawn(() => { addBarrier(); V3.restUntil = V3.t + 0.8; }, V3.t + 0.8);
-    } else {
-      const lane = Math.random() < 0.5 ? -1 : 1, open = -lane;
-      addSide(lane);
-      spawnT(open, open > 0 ? 'R' : 'L', false);
-      timedSpawn(() => spawnT(open, open > 0 ? 'R' : 'L', false), V3.t + 0.5);
+      addTarget(ev.lane, ev.hand, ev.cross); V3.lastTargetSlot = V3.slot;
     }
   }
   function popupAt(pos, text, color, size){
@@ -1235,15 +1258,14 @@ function buildVR(THREE){
     const hand = V3.tutStep === 0 ? 'L' : 'R';
     addTarget(lane, hand, false);
     const t = V3.targets[V3.targets.length - 1];
-    t.tut = true;   // spawns far away and flies in to the hit plane
-    t.z = -18; t.group.position.z = -18;
+    t.tut = true; t.z = -1.0; t.group.position.z = -1.0;
     V3.tutT = 0;
     drawPanel();
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
-    V3.round = SND.trackLen() || ROUND; V3.failed = false;
-    V3.follow = []; V3.genHist = []; V3.restUntil = 0; V3.nextObs = 9; V3.lastTargetT = -9; V3.spawnAcc = 0;   // round lasts as long as your song
+    V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
+    V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
@@ -1258,11 +1280,26 @@ function buildVR(THREE){
     const colorMap = { fire:'#FFE14D', mid:'#00F0FF', calm:'#b9ffd0' };
     V3.result = { badge:r.badge, title:r.title, body:r.body, color:colorMap[r.cls], score:V3.score.toLocaleString('ko-KR'),
       maxCombo:V3.maxCombo, acc, perfects:V3.perfects, relief:reliefIndex(acc, V3.maxCombo) };
-    if (!fail){ V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = '완주 성공!'; V3.result.color = '#FFE14D'; }
+    V3.result.misses = V3.misses;
+    V3.result.rank = acc >= 90 && V3.misses <= 5 ? 'S' : acc >= 75 ? 'A' : 'B';
     if (fail){
       V3.failed = true;
-      V3.result.badge = 'GAME OVER'; V3.result.title = `${MISS_LIMIT}번 놓쳤어요`; V3.result.color = '#FF3B30';
-      V3.result.body = ['다시 도전해서 노래 끝까지 버텨 보세요!'];
+      SND.sfx.buzz();
+      V3.result.badge = '💥 GAME OVER · 25회 실수 💥'; V3.result.title = '다시 도전!'; V3.result.color = '#FF3B30';
+      V3.result.body = ['노래가 끝나기 전에 25번 실수했어요.'];
+    } else {
+      SND.sfx.fanfare();
+      // confetti / neon bursts in front of the player
+      const cols = [0x00f0ff, 0xff2a85, 0xffe14d, 0x7CFF6B];
+      for (let i = 0; i < 8; i++){
+        setTimeout(() => {
+          if (V3.state !== 'end') return;
+          const pos = new THREE.Vector3((Math.random() - 0.5) * 2.4, 1.6 + Math.random() * 0.8, -1.4 - Math.random() * 0.6);
+          burst(pos, cols[i % cols.length], 70);
+        }, i * 260);
+      }
+      V3.result.badge = '🏆 STAGE CLEAR! 완주 성공! 🏆'; V3.result.title = `Rank ${V3.result.rank}`; V3.result.color = '#FFE14D';
+      V3.result.body = [`실수 ${V3.misses} / ${MISS_LIMIT} · 노래 끝까지 살아남았어요`];
     }
     setButtons(SETS.end); refreshToggles(); drawPanel();
   }
@@ -1285,6 +1322,10 @@ function buildVR(THREE){
     if (V3.combo % 5 === 0){
       SND.sfx.combo(V3.combo);
       popupAt(new THREE.Vector3(0, 2.4, -2.0), `COMBO ×${V3.combo}`, '#FFE14D', 0.28);
+    }
+    if (t.pair){
+      V3.pairs[t.pair] = (V3.pairs[t.pair] || 0) + 1;
+      if (V3.pairs[t.pair] === 2){ V3.score += 250; popupAt(new THREE.Vector3(0, 2.0, -2.0), 'DOUBLE! +250', '#FFE14D', 0.3); }
     }
   }
   function registerWrong(rec){
@@ -1311,7 +1352,6 @@ function buildVR(THREE){
       V3.hits++; V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
       SND.sfx.duck();
       popupAt(new THREE.Vector3(0, 1.8, HIT_Z), `DUCK! +${pts}`, '#FFAA00', 0.26);
-      if (b.kind === 'duck' && !b.tut) timedSpawn(spawnDoubleSafe, V3.t + 0.35);
       if (V3.combo % 5 === 0) SND.sfx.combo(V3.combo);
     } else {
       V3.misses++; V3.combo = 0;
@@ -1442,10 +1482,6 @@ function buildVR(THREE){
   function update(dt, gloves){
     if (V3.state === 'tut'){
       checkHits(gloves);
-      for (const t of V3.targets){
-        if (!t.tut || t.dead || t.z >= HIT_Z) continue;
-        t.prevZ = t.z; t.z += 3.5 * dt; if (t.z > HIT_Z) t.z = HIT_Z; t.group.position.z = t.z;
-      }
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
       for (const b of V3.barriers){
         if (!b.tut || b.dead || b.resolved) continue;
@@ -1459,15 +1495,8 @@ function buildVR(THREE){
       }
       V3.barriers = V3.barriers.filter(b => !b.dead);
       const live = V3.targets.some(t => t.tut && !t.dead) || V3.barriers.some(b => b.tut && !b.dead);
-      if (live){
-        V3.tutT = 0; V3.tutWait = (V3.tutWait || 0) + dt;
-        if (V3.tutWait > 12){                                     // never stuck: clear the practice item and move on
-          for (const t of V3.targets) if (t.tut && !t.dead) removeTarget(t);
-          for (const b of V3.barriers) if (b.tut && !b.dead) removeBarrier(b);
-          V3.tutWait = 0;
-        }
-      } else {
-        V3.tutWait = 0;
+      if (live) V3.tutT = 0;
+      else {
         V3.tutT += dt;
         if (V3.tutStep >= 4){ if (V3.tutT > 1.5) startCount(); }
         else if (V3.tutT > 0.6){
@@ -1490,15 +1519,15 @@ function buildVR(THREE){
       const left = V3.round - V3.t;
       if (left <= 0){ toEnd(); }
       else {
-        const p = V3.t / V3.round;
-        const li = p < 0.30 ? 0 : (p < 0.65 ? 1 : 2);
+        const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
         const L = LV3[li];
-        V3.spawnAcc += gdt;
-        if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
-        if (V3.t >= V3.nextObs) spawnObstacle();
-        for (let i = V3.follow.length - 1; i >= 0; i--){
-          if (V3.t >= V3.follow[i].at){ const f = V3.follow.splice(i, 1)[0]; f.fn(); }
+        if (SND.music.on){
+          const k = Math.floor(SND.music.abs / L.steps);
+          if (k !== V3.lastK){ V3.lastK = k; spawnWave(L); }
+        } else {
+          V3.spawnAcc += gdt;
+          if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
         }
         for (const t of V3.targets){
           if (t.dead) continue;
