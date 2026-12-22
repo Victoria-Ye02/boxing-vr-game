@@ -390,6 +390,7 @@ const SND = (() => {
     if (s % 2 === 0) noiseHit(t, 0.05, s % 4 === 2 ? 0.22 : 0.12, musicBus, 'highpass', 7500); // off-beat hats
     else if (lvl >= 1) noiseHit(t, 0.03, 0.07, musicBus, 'highpass', 9000);            // 16th hats in Level 2+
     if (s % 2 === 0) osc('sawtooth', BASS[(abs / 2) % 8], t, d16 * 1.8, 0.22, musicBus, null, 'lowpass', 420); // bass
+    if (lvl === 2 && s % 2 === 1) osc('sawtooth', ARP[(abs / 2) % 8] * 2, t, d16 * 1.3, 0.07, musicBus, null, 'lowpass', 2600); // fever lead
     if (lvl === 0){
       if (s % 2 === 0) osc('square', ARP[(abs / 2) % 8], t, d16 * 1.8, 0.05, musicBus, null, 'lowpass', 3000);
     } else {
@@ -662,7 +663,7 @@ function update2D(dt){
 /* ===================== 3D WEBXR MODE (Three.js, loaded on demand) ===================== */
 const LV3 = [
   { speed:3.2, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
-  { speed:4.6, steps:8, sec:0.9,  cross:0.42, barrier:0.14 },
+  { speed:4.6, steps:6, sec:0.8,  cross:0.42, barrier:0.14 },
   { speed:5.2, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
 ];
 const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
@@ -999,7 +1000,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, settingsOpen:false, round:ROUND, failed:false, slot:0, lastTargetSlot:-99, restUntil:0, queue:[], genHist:[], pairs:{}, pairSeq:0, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -1032,14 +1033,61 @@ function buildVR(THREE){
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
   }
+  // ---- structured pattern spawner: max 2 same-hand targets in a row, fixed height, clean gaps around barriers ----
+  function pickHand(want){
+    const h = V3.genHist, n = h.length;
+    if (n >= 2 && h[n - 1] === want && h[n - 2] === want) return want === 'L' ? 'R' : 'L';
+    return want;
+  }
+  function single(want, cross){
+    const hand = pickHand(want);
+    V3.genHist.push(hand); if (V3.genHist.length > 4) V3.genHist.shift();
+    const lane = cross ? (hand === 'L' ? 1 : -1) : (hand === 'L' ? (Math.random() < 0.3 ? 0 : -1) : (Math.random() < 0.3 ? 0 : 1));
+    return { kind:'t', hand, lane, cross: !!cross };
+  }
+  function makePattern(li){
+    const q = [], r = Math.random, startH = () => (r() < 0.5 ? 'L' : 'R'), flip = h => (h === 'L' ? 'R' : 'L');
+    const alt = (n, cross) => { let h = startH(); for (let i = 0; i < n; i++){ q.push(single(h, cross && r() < 0.5)); h = flip(h); } };
+    const t = r();
+    if (li === 0){                                   // Warm Up: alternating rhythm, one-two combos
+      if (t < 0.5) alt(4, false);
+      else { const a = startH(); q.push(single(a, false), single(a, false), single(flip(a), false)); }
+    } else if (li === 1){                            // Cross & Combo: 3-hit combos, cross punches, DUCK / SIDE
+      if (t < 0.4) alt(3, true);
+      else if (t < 0.7) q.push(single(startH(), true));
+      else { alt(2, false); q.push({ kind: r() < 0.5 ? 'duck' : 'side' }); q.push(single(startH(), false)); }
+    } else {                                         // Fever: double punches, fast bursts, DUCK -> punch follow-up
+      if (t < 0.25) q.push({ kind:'double' });
+      else if (t < 0.5) alt(4, true);
+      else if (t < 0.75){ alt(3, false); q.push({ kind:'duck' }); q.push(single(startH(), false)); }
+      else { alt(3, true); q.push(single(startH(), true)); }
+    }
+    return q;
+  }
+  // one spawn slot = one beat-step of the level's cadence; gap ≈ 0.8 s of clear space
+  function slotGap(L){
+    const bpm = SND.music.on ? SND.music.bpm : 0;
+    const slotSec = bpm ? L.steps * 60 / bpm / 4 : L.sec;
+    return Math.max(1, Math.ceil(0.8 / slotSec));
+  }
   function spawnWave(L){
-    if (Math.random() < L.barrier){ if (Math.random() < 0.5) addBarrier(); else addSide(); return; }
-    const lane = rand(3) - 1, cross = Math.random() < L.cross;
-    let hand;
-    if (lane === -1) hand = cross ? 'R' : 'L';
-    else if (lane === 1) hand = cross ? 'L' : 'R';
-    else hand = Math.random() < 0.5 ? 'L' : 'R';
-    addTarget(lane, hand, cross && lane !== 0);
+    V3.slot++;
+    if (!V3.queue.length) V3.queue = makePattern(V3.level);
+    const ev = V3.queue[0], gap = slotGap(L);
+    if (ev.kind === 'duck' || ev.kind === 'side'){
+      if (V3.slot - V3.lastTargetSlot < gap) return;   // clear space BEFORE a barrier
+    } else if (V3.slot < V3.restUntil) return;          // clear space AFTER a barrier
+    V3.queue.shift();
+    if (ev.kind === 'duck'){ addBarrier(); V3.restUntil = V3.slot + gap; }
+    else if (ev.kind === 'side'){ addSide(); V3.restUntil = V3.slot + gap; }
+    else if (ev.kind === 'double'){
+      V3.pairSeq++;
+      addTarget(-1, 'L', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+      addTarget(1, 'R', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+      V3.lastTargetSlot = V3.slot;
+    } else {
+      addTarget(ev.lane, ev.hand, ev.cross); V3.lastTargetSlot = V3.slot;
+    }
   }
   function popupAt(pos, text, color, size){
     const tex = ctex(512, 128, (g, w, h) => {
@@ -1201,6 +1249,7 @@ function buildVR(THREE){
   function toPlay(){
     V3.state = 'play'; clearObjects();
     V3.round = SND.trackLen() || ROUND; V3.failed = false;   // round lasts as long as your song
+    V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
@@ -1241,6 +1290,10 @@ function buildVR(THREE){
     if (V3.combo % 5 === 0){
       SND.sfx.combo(V3.combo);
       popupAt(new THREE.Vector3(0, 2.4, -2.0), `COMBO ×${V3.combo}`, '#FFE14D', 0.28);
+    }
+    if (t.pair){
+      V3.pairs[t.pair] = (V3.pairs[t.pair] || 0) + 1;
+      if (V3.pairs[t.pair] === 2){ V3.score += 250; popupAt(new THREE.Vector3(0, 2.0, -2.0), 'DOUBLE! +250', '#FFE14D', 0.3); }
     }
   }
   function registerWrong(rec){
