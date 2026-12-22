@@ -642,6 +642,8 @@ function buildVR(THREE){
   renderer.setSize(innerWidth, innerHeight);
   renderer.xr.enabled = true;
   const cv = renderer.domElement; cv.id = 'vr'; document.body.appendChild(cv);
+  // three.js sets an inline display:block on its canvas, which would cover the 2D start screen
+  cv.style.display = 'none';
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x07061a);
