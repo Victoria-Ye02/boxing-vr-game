@@ -301,6 +301,9 @@ const SND = (() => {
     if (!fileBuf) return;
     stopTrack();
     fileSrc = ctx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = false;   // song plays once
+    const src = fileSrc;
+    src.onended = () => { if (fileSrc === src) SND.trackEnded = true; };   // song finished -> round ends
+    SND.trackEnded = false;
     fileSrc.connect(fileBus); fileSrc.start(0);
   }
   function stopTrack(){
@@ -1266,7 +1269,7 @@ function buildVR(THREE){
     V3.nextObs = 6; V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
-    SND.setLevel(0); SND.startMusic();
+    SND.stopMusic(); SND.setLevel(0); SND.startMusic();   // song starts exactly at round start
     setButtons(SETS.play); drawPanel();
     popupAt(new THREE.Vector3(0, 2.4, -2.0), 'START!', '#FFE14D', 0.3);
   }
@@ -1515,7 +1518,7 @@ function buildVR(THREE){
       if (V3.hitStop > 0){ V3.hitStop -= dt; gdt = 0; }
       V3.t += gdt;
       const left = V3.round - V3.t;
-      if (left <= 0){ toEnd(); }
+      if (left <= 0 || SND.trackEnded){ toEnd(); }
       else {
         const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
