@@ -13,6 +13,16 @@ boxing VR Game/
 └── README.md
 ```
 
+## VR mode (WebXR, Apple Vision Pro)
+
+- **Enter VR · 풀 VR 시작** starts a WebXR `immersive-vr` session with `hand-tracking` and `local-floor` requested. Gloves attach to your tracked wrists (cyan left, pink right).
+- The 360° arena, targets, and `DUCK!` barriers are 3D. Punches are real swings: a glove moving fast enough through a target counts as a hit. Wrong hand = red flash + buzz + combo reset.
+- Three.js (r160) loads from unpkg in the background. If it cannot load, the 2D game still works.
+- **3D 미리보기 (맥북)** runs the same 3D scene in a desktop browser: the pointer moves the glove on its side of the screen, click-drag fast to swing, and hold S to duck. `Esc` returns to 2D.
+- Music is synthesized live with Web Audio (kick, clap, hats, bass, arpeggio), 128 → 132 → 138 BPM by level. Use the on-panel ♪ Music, SFX, and 🔊/🔉 buttons.
+
+Hand-tracking is required for gloves. Devices without hand tracking can use the 2D mode.
+
 ## 1. Local preview (on your Mac)
 
 Option A, just open the file:
