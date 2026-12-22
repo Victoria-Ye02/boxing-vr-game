@@ -812,8 +812,8 @@ function buildVR(THREE){
     if (old) old.dispose();
   }
   const B = {
-    start:  makeButton('START · 시작', 0, 1.05, -1.0, '#00F0FF', () => startCount()),
-    again:  makeButton('Play Again · 다시', -0.42, 1.05, -1.0, '#00F0FF', () => startCount()),
+    start:  makeButton('START · 시작', 0, 1.05, -1.0, '#00F0FF', () => startTutorial()),
+    again:  makeButton('Play Again · 다시', -0.42, 1.05, -1.0, '#00F0FF', () => startTutorial()),
     next:   makeButton('Next Player · 다음', 0.42, 1.05, -1.0, '#FF2A85', () => toMenu()),
     exit:   makeButton('Exit VR · 나가기', 0, 0.7, -1.0, '#FFE14D', () => exitVR()),
     music:  makeButton('♪ 음악 ON', -1.5, 1.25, -1.2, '#00F0FF', () => { SND.musicOn = !SND.musicOn; SND.apply(); refreshToggles(); }),
@@ -910,6 +910,17 @@ function buildVR(THREE){
         g.fillStyle = i === 1 ? '#FFE14D' : (i === 0 ? '#00F0FF' : '#fff'); g.font = `900 110px ${FONT}`; g.fillText(val, x, 330);
       });
       g.fillStyle = '#FF2A85'; g.font = `900 52px ${FONT}`; g.fillText(LEVEL_NAMES[Math.max(0, V3.level)], w / 2, 520);
+    } else if (V3.state === 'tut'){
+      g.font = `900 84px ${FONT}`; g.fillStyle = '#fff'; g.fillText('연습 · 같은 색 블록을 치세요', w / 2, 130);
+      const lines = [
+        ['파란 블록 → 왼손으로 톡!', '#00F0FF'],
+        ['분홍 블록 → 오른손으로 톡!', '#FF2A85'],
+        ['좋아요! 곧 시작해요', '#FFE14D']
+      ];
+      const [txt, col] = lines[Math.min(V3.tutStep, 2)];
+      g.fillStyle = col; g.font = `900 74px ${FONT}`; g.fillText(txt, w / 2, 340);
+      g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `600 36px ${FONT}`; g.fillText('블록 색 = 손 색 · 블록에 손을 가져다 대기', w / 2, 460);
+      g.fillStyle = '#fff'; g.font = `800 40px ${FONT}`; g.fillText(`${Math.min(V3.tutStep + 1, 2)} / 2`, w / 2, 580);
     } else if (V3.state === 'end'){
       const r = V3.result;
       g.fillStyle = r.color; g.font = `900 56px ${FONT}`; g.fillText(r.badge, w / 2, 110);
@@ -956,7 +967,7 @@ function buildVR(THREE){
     state:'menu', t:0, countT:0, countText:'3', lastCount:-1,
     score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0, level:-1,
     spawnAcc:0, lastK:-1, hitStop:0, bubble:0, panelAcc:0, result:null,
-    targets:[], barriers:[], popups:[], sparks:[], shards:[], xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
+    targets:[], barriers:[], popups:[], sparks:[], shards:[], tutStep:0, tutT:0, xr:false, active:false, duck:false, lean:0, judge:false, judgeUsed:false, set:[], ptr:{ valid:false, nx:0, ny:0 }
   };
 
   function addTarget(lane, hand, cross){
@@ -1102,6 +1113,24 @@ function buildVR(THREE){
     V3.state = 'count'; clearObjects();
     V3.countT = 3.0; V3.lastCount = -1; V3.countText = '3';
     setButtons(SETS.count); drawPanel();
+  }
+  /* ---- practice round: two still blocks to punch before the real round ---- */
+  function startTutorial(){
+    V3.state = 'tut'; clearObjects();
+    V3.tutStep = 0; V3.tutT = 0;
+    SND.setLevel(0); SND.startMusic();
+    setButtons(SETS.count); drawPanel();
+    spawnTutTarget();
+  }
+  function spawnTutTarget(){
+    // step 0: blue block in the left lane (left hand); step 1: pink block in the right lane (right hand)
+    const lane = V3.tutStep === 0 ? -1 : 1;
+    const hand = V3.tutStep === 0 ? 'L' : 'R';
+    addTarget(lane, hand, false);
+    const t = V3.targets[V3.targets.length - 1];
+    t.tut = true; t.z = -1.0; t.group.position.z = -1.0;
+    V3.tutT = 0;
+    drawPanel();
   }
   function toPlay(){
     V3.state = 'play'; clearObjects();
@@ -1274,6 +1303,19 @@ function buildVR(THREE){
   }
 
   function update(dt, gloves){
+    if (V3.state === 'tut'){
+      checkHits(gloves);
+      const live = V3.targets.some(t => t.tut && !t.dead);
+      if (live) V3.tutT = 0;
+      else {
+        V3.tutT += dt;
+        if (V3.tutStep >= 2){ if (V3.tutT > 1.5) startCount(); }
+        else if (V3.tutT > 0.6){
+          V3.tutStep++; V3.tutT = 0;
+          if (V3.tutStep < 2) spawnTutTarget(); else drawPanel();
+        }
+      }
+    }
     if (V3.state === 'count'){
       V3.countT -= dt;
       const n = Math.ceil(V3.countT);
