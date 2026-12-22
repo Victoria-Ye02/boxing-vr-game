@@ -1298,7 +1298,8 @@ function buildVR(THREE){
       if (!b.mesh.visible || b.cool > 0) continue;
       const bp = b.mesh.getWorldPosition(tmpB);
       const dx = Math.abs(p.x - bp.x), dy = Math.abs(p.y - bp.y), dz = Math.abs(p.z - bp.z);
-      if (dx < 0.38 && dy < 0.16 && dz < 0.5 && dx + dy + dz < bd){ bd = dx + dy + dz; best = b; }
+      // buttons are flat panels in front of you: ignore depth (z), since a pinch at arm's length is well in front of them
+      if (dx < 0.4 && dy < 0.18 && dx + dy < bd){ bd = dx + dy; best = b; }
     }
     if (best){ best.cool = 0.6; best.onPress(); return true; }
     return false;
