@@ -1440,6 +1440,8 @@ function buildVR(THREE){
     updateGloves(gloves, dt);
     update(dt, gloves);
     updateButtons(gloves, dt);
+    // desktop preview gloves must not appear inside VR (they overlapped the real hand gloves and made them flicker colour)
+    previewAnchors.L.visible = previewAnchors.R.visible = !renderer.xr.isPresenting;
     updatePinch();
     updateRays(gloves);
     updateShards(dt);
