@@ -419,7 +419,7 @@ const ctx2 = ui.fx.getContext('2d');
 let W = 0, H = 0, DPR = 1, HORIZON = 0, HIT_Y = 0, SPACING = 0;
 const S = {
   running:false, t:0, score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0,
-  objs:[], spawnAcc:0, level:-1, duckHeld:false, lastDuckAt:-1e9, judge:false, judgeUsed:false
+  objs:[], spawnAcc:0, level:-1, duckHeld:false, lastDuckAt:-1e9, judge:false, judgeUsed:false, follow:[], nextObs:0, lastTargetT:-9, redT:0, standY:1.6, pairSeq:0
 };
 const parts = [];
 let uid = 0, countTimer = null, last = performance.now();
@@ -667,13 +667,16 @@ function update2D(dt){
 }
 
 /* ===================== 3D WEBXR MODE (Three.js, loaded on demand) ===================== */
+// phase 1 = 0–25%, phase 2 = 25–60%, phase 3 = 60–100% of the song
 const LV3 = [
-  { speed:3.6, steps:8, sec:1.0,  cross:0.12, barrier:0.05 },
-  { speed:5.0, steps:6, sec:0.8,  cross:0.42, barrier:0.14 },
-  { speed:5.8, steps:4, sec:0.6,  cross:0.50, barrier:0.30 }
+  { speed:4.8, sec:0.55, cross:0.12 },
+  { speed:5.8, sec:0.38, cross:0.42 },
+  { speed:6.8, sec:0.26, cross:0.50 }
 ];
+const OBS_GAP = 0.8;   // clean space before/after a DUCK! barrier
 const HIT_Z = -0.95, ZONE_MIN = -1.8, ZONE_MAX = -0.15, TARGET_Y = 1.25, BAR_Y = 1.5, DUCK_H = 1.38, SWING = 0.35;
-const LANE_X = 0.55, SIDE_CLEAR = 0.4, REACH = 0.7, REACH_JUDGE = 0.9;
+const LANE_X = 0.55, SIDE_CLEAR = 0.22, REACH = 0.7, REACH_JUDGE = 0.9;
+const DUCK_DROP = 0.22;   // head must drop at least this far below standing height
 const MISS_LIMIT = 25;   // 25 misses = game over; otherwise the round runs until the song ends
 const COL3 = { L: 0x00f0ff, R: 0xff2a85 };
 const CSS3 = { L: '#00F0FF', R: '#FF2A85' };
@@ -1028,17 +1031,17 @@ function buildVR(THREE){
     V3.barriers.push({ kind:'duck', mesh, z:-18, resolved:false, dead:false });
   }
   // SIDE cube: a block flies toward you in one lane. Dodge by stepping out of its lane.
-  const sideGeo = new THREE.BoxGeometry(0.7, 0.7, 0.7);
+  const sideGeo = new THREE.BoxGeometry(0.6, 1.9, 0.12);
   const sideEdgeGeo = new THREE.EdgesGeometry(sideGeo);
   function addSide(){
     const lane = rand(3) - 1;
     const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x140a06 })));
-    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xFF6A00 })));
+    grp.add(new THREE.Mesh(sideGeo, new THREE.MeshBasicMaterial({ color:0x2a0408, transparent:true, opacity:0.85 })));
+    grp.add(new THREE.LineSegments(sideEdgeGeo, new THREE.LineBasicMaterial({ color:0xff1744 })));
     const dodgeTxt = lane < 0 ? 'DODGE RIGHT →' : lane > 0 ? '← DODGE LEFT' : '← DODGE →';
-    const tag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.36), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
-    tag.position.set(0, 0.6, 0.01); grp.add(tag);
-    grp.position.set(lane * LANE_X, 1.3, -18);
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.34), new THREE.MeshBasicMaterial({ map:barTex(dodgeTxt), transparent:true, side:THREE.DoubleSide }));
+    tag.position.set(0, 1.1, 0.07); grp.add(tag);
+    grp.position.set(lane * LANE_X, 1.0, -18);
     scene.add(grp);
     V3.barriers.push({ kind:'side', lane, mesh:grp, z:-18, resolved:false, dead:false });
   }
@@ -1086,23 +1089,34 @@ function buildVR(THREE){
     const slotSec = bpm ? L.steps * 60 / bpm / 4 : L.sec;
     return Math.max(1, Math.ceil(0.8 / slotSec));
   }
+  // one target-slot per call (time-based); obstacles come from spawnObstacles on their own timer
   function spawnWave(L){
-    V3.slot++;
     if (!V3.queue.length) V3.queue = makePattern(V3.level);
-    const ev = V3.queue[0], gap = slotGap(L);
-    if (ev.kind === 'duck' || ev.kind === 'side'){
-      if (V3.slot - V3.lastTargetSlot < gap) return;   // clear space BEFORE a barrier
-    } else if (V3.slot < V3.restUntil) return;          // clear space AFTER a barrier
-    V3.queue.shift();
-    if (ev.kind === 'duck'){ addBarrier(); V3.restUntil = V3.slot + gap; }
-    else if (ev.kind === 'side'){ addSide(); V3.restUntil = V3.slot + gap; }
-    else if (ev.kind === 'double'){
-      V3.pairSeq++;
-      addTarget(-1, 'L', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
-      addTarget(1, 'R', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
-      V3.lastTargetSlot = V3.slot;
+    if (V3.t < V3.restUntil) return;                            // clean space around a DUCK! barrier
+    const ev = V3.queue.shift();
+    if (ev.kind === 'duck' || ev.kind === 'side') return;      // obstacles are timed separately
+    if (ev.kind === 'double') spawnDouble();
+    else spawnT(ev.lane, ev.hand, ev.cross);
+  }
+  // obstacles: every 3–5 s (2–3 s in the second half)
+  function spawnObstacles(){
+    if (V3.t < V3.nextObs) return;
+    const second = V3.t / V3.round >= 0.5;
+    V3.nextObs = V3.t + (second ? 2 + Math.random() : 3 + Math.random() * 2);
+    if (Math.random() < 0.5){
+      // DUCK!: no targets for 0.8 s before the barrier spawns, and none for 0.8 s after it
+      V3.restUntil = V3.t + OBS_GAP;
+      timedSpawn(() => { addBarrier(); V3.restUntil = V3.t + OBS_GAP; }, V3.t + OBS_GAP);
     } else {
-      addTarget(ev.lane, ev.hand, ev.cross); V3.lastTargetSlot = V3.slot;
+      // Side-dodge combo: wall on one side + punch on the open side, switch walls, then a 4-hit flurry
+      const lane = Math.random() < 0.5 ? -1 : 1, open = -lane;
+      addSide(lane);
+      spawnT(open, open > 0 ? 'R' : 'L', false);
+      timedSpawn(() => addSide(open), V3.t + 1.2);
+      for (let i = 0; i < 4; i++){
+        const h = i % 2 === 0 ? 'L' : 'R', ln = i % 2 === 0 ? -1 : 1;
+        timedSpawn(() => spawnT(ln, h, false), V3.t + 2.4 + i * 0.25);
+      }
     }
   }
   function popupAt(pos, text, color, size){
@@ -1226,6 +1240,7 @@ function buildVR(THREE){
   /* ---- practice round: two still blocks to punch before the real round ---- */
   function startTutorial(){
     V3.state = 'tut'; clearObjects();
+    V3.standY = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA).y;
     V3.tutStep = 0; V3.tutT = 0;
     SND.setLevel(0); SND.startMusic();
     setButtons(SETS.count); drawPanel();
@@ -1266,6 +1281,8 @@ function buildVR(THREE){
     V3.state = 'play'; clearObjects();
     V3.round = SND.trackLen() || 150; V3.failed = false;   // round lasts as long as your song
     V3.slot = 0; V3.lastTargetSlot = -99; V3.restUntil = 0; V3.queue = []; V3.genHist = []; V3.pairs = {};
+    V3.follow = []; V3.spawnAcc = 0; V3.nextObs = 2.5; V3.lastTargetT = -9; V3.redT = 0;
+    V3.standY = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA).y;
     V3.t = 0; V3.score = 0; V3.combo = 0; V3.maxCombo = 0; V3.hits = 0; V3.misses = 0; V3.perfects = 0;
     V3.level = 0; V3.spawnAcc = 0; V3.lastK = -1; V3.hitStop = 0; V3.panelAcc = 0;
     SND.setLevel(0); SND.startMusic();
@@ -1343,20 +1360,37 @@ function buildVR(THREE){
     SND.sfx.miss(); V3.bubble = 0.3;
     popupAt(p, 'MISS', '#9aa3c7', 0.2);
   }
+  // head checks: duck = 0.22 m below standing height; side wall = lean 0.22 m into the open side
+  function headDucked(h){ return h.y < (V3.standY || 1.6) - DUCK_DROP; }
+  function headSafeSide(lane, h){ return lane < 0 ? h.x > SIDE_CLEAR : lane > 0 ? h.x < -SIDE_CLEAR : Math.abs(h.x) > SIDE_CLEAR; }
+  function dodgedOK(b, h){ return b.kind === 'side' ? headSafeSide(b.lane, h) : headDucked(h); }
+  // a full-screen red pulse in front of the player on a miss
+  const redFlash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color:0xff0000, transparent:true, opacity:0, depthTest:false, depthWrite:false }));
+  redFlash.renderOrder = 999; scene.add(redFlash);
+  const flashPos = new THREE.Vector3();
+  function timedSpawn(fn, at){ V3.follow.push({ at, fn }); }
+  function spawnT(lane, hand, cross){ addTarget(lane, hand, cross); V3.lastTargetT = V3.t; }
+  function spawnDouble(){
+    V3.pairSeq++;
+    spawnT(-1, 'L', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+    spawnT(1, 'R', false); V3.targets[V3.targets.length - 1].pair = V3.pairSeq;
+  }
+
   function resolveBarrier(b, judged){
     b.resolved = true;
     const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-    const ducked = judged || (b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H);
+    const ducked = judged || dodgedOK(b, head);
     if (ducked){
       const pts = Math.round(80 * (1 + Math.min(V3.combo, 20) * 0.05));
       V3.hits++; V3.combo++; V3.maxCombo = Math.max(V3.maxCombo, V3.combo); V3.score += pts;
       SND.sfx.duck();
       popupAt(new THREE.Vector3(0, 1.8, HIT_Z), `DUCK! +${pts}`, '#FFAA00', 0.26);
+      if (b.kind === 'duck') timedSpawn(spawnDouble, V3.t + 0.35);   // DUCK! -> immediate double punch
       if (V3.combo % 5 === 0) SND.sfx.combo(V3.combo);
     } else {
       V3.misses++; V3.combo = 0;
-      SND.sfx.fail(); V3.bubble = 0.5;
-      popupAt(new THREE.Vector3(0, 1.8, HIT_Z), '쿵! 머리 맞음', '#FF3B30', 0.26);
+      SND.sfx.fail(); SND.sfx.buzz(); V3.bubble = 0.5; V3.redT = 0.5;
+      popupAt(new THREE.Vector3(0, 1.8, HIT_Z), b.kind === 'side' ? '벽에 부딪힘!' : '쿵! 머리 맞음', '#FF3B30', 0.26);
     }
   }
 
@@ -1480,6 +1514,10 @@ function buildVR(THREE){
   }
 
   function update(dt, gloves){
+    V3.redT = Math.max(0, (V3.redT || 0) - dt);
+    (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(flashPos);
+    redFlash.position.set(flashPos.x, flashPos.y, flashPos.z - 0.5);
+    redFlash.material.opacity = V3.redT * 0.45;
     if (V3.state === 'tut'){
       checkHits(gloves);
       // practice dodge/duck blocks drift in slowly; they resolve when they reach the hit plane
@@ -1489,7 +1527,7 @@ function buildVR(THREE){
         else {
           // wait at the hit plane until you really dodge / duck; nothing counts against you here
           const head = (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(tmpA);
-          const ok = b.kind === 'side' ? Math.abs(head.x - b.lane * LANE_X) > SIDE_CLEAR : head.y < DUCK_H;
+          const ok = dodgedOK(b, head);
           if (ok){ resolveBarrier(b, true); removeBarrier(b); }
         }
       }
@@ -1519,15 +1557,15 @@ function buildVR(THREE){
       const left = V3.round - V3.t;
       if (left <= 0){ toEnd(); }
       else {
-        const li = V3.t < V3.round / 3 ? 0 : (V3.t < V3.round * 2 / 3 ? 1 : 2);
+        const p = V3.t / V3.round;
+        const li = p < 0.25 ? 0 : (p < 0.6 ? 1 : 2);
         if (li !== V3.level){ V3.level = li; SND.setLevel(li); popupAt(new THREE.Vector3(0, 2.4, -2.0), LEVEL_NAMES[li], '#FFAA00', 0.26); }
         const L = LV3[li];
-        if (SND.music.on){
-          const k = Math.floor(SND.music.abs / L.steps);
-          if (k !== V3.lastK){ V3.lastK = k; spawnWave(L); }
-        } else {
-          V3.spawnAcc += gdt;
-          if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
+        V3.spawnAcc += gdt;
+        if (V3.spawnAcc >= L.sec){ V3.spawnAcc = 0; spawnWave(L); }
+        spawnObstacles();
+        for (let i = V3.follow.length - 1; i >= 0; i--){
+          if (V3.t >= V3.follow[i].at){ const f = V3.follow.splice(i, 1)[0]; f.fn(); }
         }
         for (const t of V3.targets){
           if (t.dead) continue;
