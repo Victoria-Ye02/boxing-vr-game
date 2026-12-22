@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="간호학과 파티용 복싱 VR 웹 데모 (Apple Vision Pro Safari)">
+<title>Nurse Punch Party · 간호학과 복싱 데모</title>
+<style>
+:root{
+  --cyan:#00F0FF; --pink:#FF2A85; --amber:#FFAA00; --red:#FF3B30;
+  --glass:rgba(12,14,28,.55);
+  --line:rgba(255,255,255,.14);
+  --font:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:#05060d;color:#eef;font-family:var(--font);-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+.hidden{display:none !important}
+button{font-family:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}
+
+#app{position:fixed;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 15%,#1d1246 0%,#08091c 55%,#030309 100%)}
+#app.shake{animation:shake .35s linear}
+@keyframes shake{0%,100%{transform:translate(0,0)}20%{transform:translate(-12px,5px)}40%{transform:translate(10px,-6px)}60%{transform:translate(-7px,3px)}80%{transform:translate(4px,-2px)}}
+#app.flash::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.08);pointer-events:none;z-index:4}
+
+/* ---------- 3D tunnel ---------- */
+#tunnel{position:absolute;inset:0;perspective:800px;overflow:hidden;pointer-events:none}
+#floor{position:absolute;left:-70%;right:-70%;top:20%;bottom:-60%;transform-origin:50% 0;transform:rotateX(62deg);
+  background:
+    repeating-linear-gradient(90deg,rgba(0,240,255,.22) 0 2px,transparent 2px 130px),
+    repeating-linear-gradient(0deg,rgba(255,42,133,.18) 0 2px,transparent 2px 90px);
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 55%);
+  mask-image:linear-gradient(to bottom,transparent 0%,#000 55%);
+  animation:scroll 1.1s linear infinite}
+@keyframes scroll{from{background-position:0 0,0 0}to{background-position:0 0,0 90px}}
+#glow{position:absolute;left:0;right:0;top:0;bottom:0;background:radial-gradient(ellipse at 50% 70%,rgba(255,42,133,.12),transparent 60%),radial-gradient(ellipse at 50% 0%,rgba(0,240,255,.10),transparent 50%)}
+
+/* ---------- layers ---------- */
+#stage{position:absolute;inset:0;z-index:1}
+#world{position:absolute;inset:0;z-index:2;pointer-events:none}
+#fx{position:absolute;left:0;top:0;z-index:3;pointer-events:none}
+#zone{position:absolute;left:0;right:0;height:0;z-index:2;pointer-events:none;border-top:2px dashed rgba(255,255,255,.28)}
+#zone::before{content:"";position:absolute;left:0;right:0;top:-1px;height:6px;background:linear-gradient(90deg,rgba(0,240,255,0),rgba(0,240,255,.35),rgba(255,255,255,.1),rgba(255,42,133,.35),rgba(255,42,133,0));filter:blur(3px)}
+#zone span{position:absolute;top:8px;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:.3em;color:rgba(255,255,255,.45);white-space:nowrap}
+
+/* ---------- targets ---------- */
+.target{position:absolute;left:0;top:0;width:150px;height:150px;border-radius:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  background:rgba(10,12,28,.6);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:3px solid;pointer-events:auto;will-change:transform,opacity;cursor:pointer}
+.target.L{border-color:#00F0FF;color:#00F0FF;box-shadow:0 0 22px rgba(0,240,255,.75),inset 0 0 18px rgba(0,240,255,.25)}
+.target.R{border-color:#FF2A85;color:#FF2A85;box-shadow:0 0 22px rgba(255,42,133,.75),inset 0 0 18px rgba(255,42,133,.25)}
+.target .label{font-size:30px;font-weight:800;color:#fff;text-shadow:0 0 10px currentColor;white-space:nowrap}
+.target .badge{position:absolute;top:-16px;left:50%;transform:translateX(-50%);padding:4px 14px;border-radius:999px;font-weight:900;font-size:18px;background:currentColor;color:#05060d;white-space:nowrap}
+.target .cross{position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);padding:2px 10px;border-radius:8px;font-size:13px;font-weight:900;letter-spacing:.08em;background:#fff;color:#111;white-space:nowrap}
+.target.hit{animation:hitOut .22s ease-out forwards}
+.target.miss{animation:missOut .32s ease-in forwards}
+@keyframes hitOut{to{opacity:0;filter:brightness(2.2) blur(2px)}}
+@keyframes missOut{to{opacity:0;filter:grayscale(1) blur(6px)}}
+
+/* ---------- overhead duck barrier ---------- */
+.barrier{position:absolute;left:0;top:0;width:100%;height:70px;display:flex;align-items:center;justify-content:center;gap:18px;pointer-events:none;
+  background:linear-gradient(90deg,#FFAA00,#FF3B30 50%,#FFAA00);color:#fff;
+  box-shadow:0 0 30px rgba(255,59,48,.85),0 0 80px rgba(255,170,0,.45);border-top:2px solid rgba(255,255,255,.7);border-bottom:2px solid rgba(255,255,255,.7)}
+.barrier b{font-size:38px;font-weight:900;letter-spacing:.06em;text-shadow:0 2px 10px rgba(0,0,0,.45)}
+.barrier span{font-size:21px;font-weight:700;background:rgba(0,0,0,.28);padding:4px 14px;border-radius:999px}
+.barrier.ok{filter:brightness(1.7) saturate(.6)}
+.barrier.bad{filter:hue-rotate(-25deg) brightness(1.5)}
+
+/* ---------- popups ---------- */
+.pop{position:absolute;transform:translate(-50%,-50%);font-weight:900;font-size:28px;text-shadow:0 0 14px currentColor,0 2px 4px rgba(0,0,0,.6);animation:popUp .85s ease-out forwards;pointer-events:none;white-space:nowrap;z-index:20}
+@keyframes popUp{0%{opacity:0;margin-top:14px}15%{opacity:1}100%{opacity:0;margin-top:-80px}}
+
+/* ---------- glass HUD ---------- */
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:1px solid var(--line);border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.03)}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;z-index:10;pointer-events:none}
+.panel{display:flex;gap:18px;padding:10px 18px}
+.panel div{display:flex;flex-direction:column;min-width:74px}
+.panel span{font-size:11px;letter-spacing:.2em;color:rgba(255,255,255,.55)}
+.panel b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;color:#fff}
+.panel.left b{color:var(--cyan)}
+.panel.right #hScore{color:#FFE14D}
+.title{margin-top:6px;font-size:20px;font-weight:900;letter-spacing:.06em;color:#fff;text-shadow:0 0 12px rgba(0,240,255,.6);text-align:center;white-space:nowrap}
+#timebar{position:fixed;top:0;left:0;height:4px;width:100%;z-index:11;background:var(--cyan);transform-origin:left center;transition:transform .25s linear;box-shadow:0 0 12px var(--cyan)}
+#tools{position:fixed;top:96px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:12}
+.tool{padding:9px 16px;border-radius:999px;border:1px solid var(--line);background:var(--glass);color:#eef;font-size:15px;font-weight:700;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.tool.on{border-color:#FFE14D;color:#FFE14D;box-shadow:0 0 16px rgba(255,225,77,.45)}
+
+/* ---------- judge + pads ---------- */
+#judge{position:fixed;left:50%;bottom:138px;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;z-index:12;flex-wrap:wrap;justify-content:center;max-width:94vw}
+.mini{padding:9px 14px;border-radius:999px;border:1px solid rgba(255,225,77,.6);background:rgba(255,225,77,.12);color:#FFE14D;font-size:15px;font-weight:800}
+.mini:active{transform:scale(.96)}
+#pads{position:fixed;left:0;right:0;bottom:22px;display:flex;justify-content:center;align-items:center;gap:16px;z-index:12}
+.pad{width:230px;height:98px;border-radius:24px;border:2px solid;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:rgba(10,12,28,.55);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);transition:transform .08s,filter .08s}
+.pad b{font-size:28px;font-weight:900;letter-spacing:.04em}
+.pad span{font-size:14px;opacity:.75}
+.pad.L{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 18px rgba(0,240,255,.45)}
+.pad.R{border-color:var(--pink);color:var(--pink);box-shadow:0 0 18px rgba(255,42,133,.45)}
+.pad.D{width:200px;border-color:var(--amber);color:var(--amber);box-shadow:0 0 18px rgba(255,170,0,.45)}
+.pad.active,.pad.D.held{transform:scale(.95);filter:brightness(1.6);background:rgba(255,255,255,.12)}
+
+/* ---------- overlays ---------- */
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(3,4,12,.62);z-index:50;padding:20px}
+.card{width:min(820px,94vw);max-height:94vh;overflow:auto;padding:34px 36px;text-align:center}
+.tag{display:inline-block;padding:5px 14px;border-radius:999px;border:1px solid var(--pink);color:var(--pink);font-size:14px;font-weight:800;letter-spacing:.08em}
+h1{margin:14px 0 6px;font-size:clamp(34px,6vw,58px);font-weight:900;letter-spacing:.03em;color:#fff;text-shadow:0 0 18px rgba(0,240,255,.55)}
+.ko-sub{font-size:22px;font-weight:700;color:#fff;margin-bottom:16px}
+.note{text-align:left;font-size:16px;line-height:1.6;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:16px}
+.note .en{color:rgba(255,255,255,.7);font-size:14px;margin-top:8px}
+.how{list-style:none;text-align:left;font-size:16px;line-height:1.9;margin-bottom:14px;color:rgba(255,255,255,.9)}
+.how .k{display:inline-block;min-width:82px;font-weight:900}
+.how li:nth-child(1) .k{color:var(--cyan)}
+.how li:nth-child(2) .k{color:var(--pink)}
+.how li:nth-child(3) .k{color:var(--amber)}
+kbd{display:inline-block;padding:1px 8px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.08);font-family:inherit;font-size:14px}
+.big{padding:18px 40px;border-radius:999px;border:2px solid var(--cyan);background:rgba(0,240,255,.12);color:#fff;font-size:24px;font-weight:900;letter-spacing:.04em;box-shadow:0 0 24px rgba(0,240,255,.5);transition:transform .1s}
+.big:active{transform:scale(.97)}
+.big.pink{border-color:var(--pink);background:rgba(255,42,133,.14);box-shadow:0 0 24px rgba(255,42,133,.5)}
+.row{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+#count{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(120px,22vw,220px);font-weight:900;color:#fff;text-shadow:0 0 40px var(--cyan),0 0 80px var(--pink);z-index:40;pointer-events:none}
+#count.pop{animation:countPop .75s ease-out}
+@keyframes countPop{0%{transform:scale(1.8);opacity:0}30%{opacity:1}100%{transform:scale(.9);opacity:.2}}
+#banner{position:fixed;top:34%;left:50%;transform:translate(-50%,-50%);font-size:clamp(28px,4.5vw,48px);font-weight:900;color:#fff;text-shadow:0 0 22px var(--amber);opacity:0;transition:opacity .35s;z-index:30;pointer-events:none;white-space:nowrap}
+#banner.show{opacity:1}
+
+/* end screen */
+.relief{display:inline-block;padding:10px 20px;border-radius:999px;font-size:18px;font-weight:900;margin-bottom:12px;border:1px solid}
+.relief.fire{color:#FFE14D;border-color:#FFE14D;box-shadow:0 0 18px rgba(255,225,77,.5)}
+.relief.mid{color:var(--cyan);border-color:var(--cyan);box-shadow:0 0 18px rgba(0,240,255,.4)}
+.relief.calm{color:#b9ffd0;border-color:#b9ffd0;box-shadow:0 0 18px rgba(185,255,208,.35)}
+#endTitle{font-size:clamp(26px,4vw,38px);font-weight:900;margin-bottom:8px}
+#endBody{font-size:18px;line-height:1.6;color:rgba(255,255,255,.85)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 10px}
+.stats div{padding:14px 8px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:6px}
+.stats span{font-size:12px;letter-spacing:.14em;color:rgba(255,255,255,.55)}
+.stats b{font-size:clamp(22px,3.4vw,32px);font-weight:900;font-variant-numeric:tabular-nums}
+#reliefIdx{font-size:17px;color:#FFE14D;font-weight:800}
+.small{font-size:14px;color:rgba(255,255,255,.6);margin-top:8px;min-height:1em}
+
+@media (max-width:760px){
+  .target{width:112px;height:112px;border-radius:18px}
+  .target .label{font-size:22px}
+  .pad{width:150px;height:84px}
+  .pad.D{width:140px}
+  .pad b{font-size:22px}
+  .panel{gap:10px;padding:8px 10px}
+  .panel b{font-size:18px}
+  .title{font-size:14px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tunnel"><div id="floor"></div></div>
+  <div id="glow"></div>
+  <div id="stage"></div>
+  <div id="zone"><span>HIT ZONE · 여기서 치세요</span></div>
+  <div id="world"></div>
+  <canvas id="fx"></canvas>
+
+  <div id="timebar" style="width:100%"></div>
+  <header id="hud">
+    <div class="glass panel left">
+      <div><span>TIME</span><b id="hTime">60s</b></div>
+      <div><span>LEVEL</span><b id="hLevel" style="font-size:16px;line-height:1.5">대기</b></div>
+    </div>
+    <div class="title">🥊 NURSE PUNCH PARTY</div>
+    <div class="glass panel right">
+      <div><span>SCORE</span><b id="hScore">0</b></div>
+      <div><span>COMBO</span><b id="hCombo">×0</b></div>
+      <div><span>ACC</span><b id="hAcc">--</b></div>
+    </div>
+  </header>
+
+  <div id="tools">
+    <button id="judgeBtn" class="tool" aria-pressed="false">👁 Judge / Mirroring · OFF</button>
+    <button id="muteBtn" class="tool" aria-pressed="false">🔊 Sound</button>
+  </div>
+
+  <div id="banner"></div>
+  <div id="count" class="hidden"></div>
+
+  <div id="judge" class="glass">
+    <button class="mini" id="jHit">심판 ✓ 타격 (Hit)</button>
+    <button class="mini" id="jDuck">심판 ✓ 덕 (Duck)</button>
+    <button class="mini" id="jMiss">심판 ✗ 실패 (Miss)</button>
+  </div>
+
+  <div id="pads">
+    <button class="pad L" id="padL" aria-label="Left hand punch"><b>L ←</b><span>왼손 · A / ←</span></button>
+    <button class="pad D" id="duckBtn" aria-label="Duck (hold)"><b>DUCK</b><span>숙이기 · S / ↓</span></button>
+    <button class="pad R" id="padR" aria-label="Right hand punch"><b>R →</b><span>오른손 · D / →</span></button>
+  </div>
+
+  <!-- start overlay -->
+  <div id="start" class="overlay">
+    <div class="glass card">
+      <div class="tag">간호학과 · 파티 데모</div>
+      <h1>NURSE PUNCH PARTY</h1>
+      <p class="ko-sub">과제 · 실습 · 시험을 펀치로 날려버려요! 🥊</p>
+      <div class="note">
+        <p><b>웹 데모(Web Demo)로 실행됩니다.</b> Apple Vision Pro Safari에서 <b>핀치(탭)</b>으로 타겟을 치고, 화면 <b>왼쪽/오른쪽 존</b>과 <b>미러링 심판(Judge)</b> 모드로 함께 즐길 수 있어요. 시선(eye-tracking) 데이터는 읽지 않습니다.</p>
+        <p class="en">Runs as a Web Demo using pinch, zone and mirroring mechanics. Pinch/tap targets, use the left/right zones, and the Judge/Mirroring helper lets spectators score too. No eye-tracking data is read.</p>
+      </div>
+      <ul class="how">
+        <li><span class="k">L ←</span> 왼손 펀치 (청록 Cyan) · <kbd>A</kbd> / <kbd>←</kbd></li>
+        <li><span class="k">R →</span> 오른손 펀치 (분홍 Pink) · <kbd>D</kbd> / <kbd>→</kbd></li>
+        <li><span class="k">DUCK</span> 주황 레이저 바 아래로 숙이기 (누르고 있기) · <kbd>S</kbd> / <kbd>↓</kbd></li>
+        <li>🔀 <b>교차 펀치:</b> 배지의 색과 화살표를 보고 <b>반대 손</b>을 쓰세요! (CROSS 태그가 붙은 타겟)</li>
+      </ul>
+      <p style="font-size:15px;color:rgba(255,255,255,.7);margin-bottom:6px">60초 · 3단계 속도 (Warm Up → Cross-Punch → Fever Mode)</p>
+      <div class="row"><button id="startBtn" class="big">START · 시작</button></div>
+    </div>
+  </div>
+
+  <!-- end overlay -->
+  <div id="end" class="overlay hidden">
+    <div class="glass card">
+      <div id="reliefBadge" class="relief mid"></div>
+      <h2 id="endTitle"></h2>
+      <p id="endBody"></p>
+      <div class="stats">
+        <div><span>SCORE</span><b id="oScore">0</b></div>
+        <div><span>MAX COMBO</span><b id="oCombo">0</b></div>
+        <div><span>ACCURACY</span><b id="oAcc">0%</b></div>
+        <div><span>PERFECT</span><b id="oPerf">0</b></div>
+      </div>
+      <p id="reliefIdx"></p>
+      <p id="judgeNote" class="small"></p>
+      <div class="row">
+        <button id="againBtn" class="big">Play Again · 다시</button>
+        <button id="nextBtn" class="big pink">Next Player · 다음 사람</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ===================== CONFIG ===================== */
+const ROUND = 60;                  // seconds per round (45–60 allowed)
+const WIN_MAX = 1.12;              // target passes the player after this depth
+const LEVELS = [
+  { name:'Level 1 · Warm Up',     speed:0.42, interval:1.15, cross:0.12, barrier:0.05 },
+  { name:'Level 2 · Cross-Punch', speed:0.62, interval:0.90, cross:0.42, barrier:0.14 },
+  { name:'Level 3 · Fever Mode',  speed:0.85, interval:0.68, cross:0.50, barrier:0.30 }
+];
+const LABELS = ['과제','실습','시험','나이트','알람'];
+const BARRIER_LABELS = ['교수님 시선!','추가 과제!'];
+
+/* ===================== DOM ===================== */
+const $ = s => document.querySelector(s);
+const appEl = $('#app'), world = $('#world'), stage = $('#stage'), fxCanvas = $('#fx');
+const ctx = fxCanvas.getContext('2d');
+const ui = {
+  time:$('#hTime'), level:$('#hLevel'), score:$('#hScore'), combo:$('#hCombo'), acc:$('#hAcc'),
+  timebar:$('#timebar'), banner:$('#banner'), count:$('#count'),
+  start:$('#start'), end:$('#end'), judge:$('#judge'), judgeBtn:$('#judgeBtn'), muteBtn:$('#muteBtn'),
+  zone:$('#zone'), duck:$('#duckBtn'), padL:$('#padL'), padR:$('#padR')
+};
+
+/* ===================== STATE ===================== */
+let W = 0, H = 0, DPR = 1, HORIZON = 0, HIT_Y = 0, SPACING = 0;
+const S = {
+  running:false, paused:false, t:0, score:0, combo:0, maxCombo:0, hits:0, misses:0, perfects:0,
+  objs:[], spawnAcc:0, level:-1, duckHeld:false, lastDuckAt:-1e9,
+  judge:false, judgeUsed:false, muted:false
+};
+const parts = [];
+let uid = 0, countTimer = null, last = performance.now();
+const rand = n => Math.floor(Math.random() * n);
+const now = () => performance.now();
+const hide = el => el.classList.add('hidden');
+const show = el => el.classList.remove('hidden');
+
+/* ===================== LAYOUT ===================== */
+function resize(){
+  W = innerWidth; H = innerHeight; DPR = Math.min(2, devicePixelRatio || 1);
+  fxCanvas.width = W * DPR; fxCanvas.height = H * DPR;
+  fxCanvas.style.width = W + 'px'; fxCanvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  HORIZON = H * 0.2;
+  HIT_Y = Math.min(H * 0.68, H - 210);
+  SPACING = Math.min(W * 0.27, 300);
+  ui.zone.style.top = HIT_Y + 'px';
+}
+// Faux-3D projection: d = depth (0 = far horizon, 1 = hit zone, >1 = passed the player)
+function project(d, lane){
+  return {
+    x: W / 2 + lane * SPACING * d,          // lane: -1 left, 0 centre, 1 right
+    y: HORIZON + (HIT_Y - HORIZON) * d,
+    s: 0.25 + 0.85 * d,
+    op: Math.min(1, d * 3.5)
+  };
+}
+const sideHand = x => (x < W / 2 ? 'L' : 'R');
+
+/* ===================== OBJECTS ===================== */
+function makeTarget(lane, hand, cross){
+  const node = document.createElement('div');
+  node.className = 'target ' + hand;
+  node.innerHTML =
+    `<div class="badge">${hand === 'L' ? 'L ←' : 'R →'}</div>` +
+    `<div class="label">${LABELS[rand(LABELS.length)]}</div>` +
+    (cross ? '<div class="cross">CROSS</div>' : '');
+  const o = { kind:'target', id:++uid, lane, hand, cross, d:0, el:node, dead:false };
+  node.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    punch(sideHand(e.clientX), o);
+  });
+  world.appendChild(node);
+  S.objs.push(o);
+  return o;
+}
+function makeBarrier(){
+  const node = document.createElement('div');
+  node.className = 'barrier';
+  node.innerHTML = `<b>DUCK!</b><span>${BARRIER_LABELS[rand(BARRIER_LABELS.length)]}</span>`;
+  world.appendChild(node);
+  const o = { kind:'barrier', d:0, el:node, resolved:false, dead:false };
+  S.objs.push(o);
+  return o;
+}
+function removeObj(o, cls){
+  o.dead = true;
+  const i = S.objs.indexOf(o); if (i >= 0) S.objs.splice(i, 1);
+  if (cls){ o.el.classList.add(cls); setTimeout(() => o.el.remove(), 340); }
+  else o.el.remove();
+}
+function render(o){
+  if (o.kind === 'target'){
+    const p = project(o.d, o.lane);
+    o.el.style.transform = `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%) scale(${p.s})`;
+    o.el.style.opacity = p.op;
+    o.el.style.zIndex = Math.round(o.d * 100);
+  } else {
+    const y = HORIZON + (HIT_Y - HORIZON) * o.d;
+    const s = 0.4 + 0.6 * o.d;
+    o.el.style.transform = `translate3d(0,${y - 35}px,0) scale(1,${s})`;
+    o.el.style.opacity = Math.min(1, o.d * 3);
+  }
+}
+
+/* ===================== SPAWNING ===================== */
+function spawn(L){
+  if (Math.random() < L.barrier){ makeBarrier(); return; }
+  const lane = rand(3) - 1;                       // -1 left, 0 centre, 1 right
+  const cross = Math.random() < L.cross;
+  let hand;
+  if (lane === -1)     hand = cross ? 'R' : 'L';  // left lane = Left hand, cross = Right hand
+  else if (lane === 1) hand = cross ? 'L' : 'R';  // right lane = Right hand, cross = Left hand
+  else                 hand = Math.random() < 0.5 ? 'L' : 'R';
+  makeTarget(lane, hand, cross && lane !== 0);
+}
+
+/* ===================== PUNCH / HIT LOGIC ===================== */
+const winMin = () => (S.judge ? 0.7 : 0.84);
+const inWindow = o => o.kind === 'target' && !o.dead && o.d >= winMin() && o.d <= WIN_MAX;
+const nearest = arr => { let best = null, bd = 1e9; for (const o of arr){ const dd = Math.abs(o.d - 1); if (dd < bd){ bd = dd; best = o; } } return best; };
+const multi = () => 1 + Math.min(S.combo, 20) * 0.05;
+const colorOf = hand => (hand === 'L' ? '#00F0FF' : '#FF2A85');
+
+function punch(hand, pref){
+  if (!S.running) return;
+  const cand = S.objs.filter(inWindow);
+  if (!cand.length) return;                        // whiff with nothing in reach: no penalty
+  let target = null;
+  if (pref){
+    if (!inWindow(pref)) return;
+    target = pref.hand === hand ? pref : null;
+  } else {
+    const ok = cand.filter(o => o.hand === hand);
+    target = nearest(ok);
+  }
+  if (target) return landHit(target);
+  wrongPunch(hand, pref || nearest(cand));
+}
+
+function landHit(o){
+  const perfect = Math.abs(o.d - 1) <= 0.1;
+  const p = project(o.d, o.lane);
+  const pts = Math.round((perfect ? 150 : 100) * multi());
+  S.hits++; if (perfect) S.perfects++;
+  S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo);
+  S.score += pts;
+  removeObj(o, 'hit');
+  burst(p.x, p.y, colorOf(o.hand), perfect ? 46 : 30);
+  sfx.punch(perfect);
+  popup(p.x, p.y - 30, (perfect ? 'PERFECT ' : 'GOOD ') + '+' + pts, colorOf(o.hand));
+  if (S.combo % 5 === 0){
+    sfx.combo(S.combo);
+    popup(W / 2, HIT_Y - 150, `COMBO ×${S.combo}`, '#FFE14D');
+  }
+}
+
+function wrongPunch(hand, o){
+  S.misses++; S.combo = 0;
+  shake(); sfx.miss();
+  const p = o ? project(o.d, o.lane) : { x: W / 2, y: HIT_Y - 120 };
+  popup(p.x, p.y - 50, `${hand} ✗ 반대 손!`, '#FFAA00');
+}
+
+function missTarget(o){
+  S.misses++; S.combo = 0;
+  const p = project(o.d, o.lane);
+  removeObj(o, 'miss');
+  shake(); sfx.miss();
+  popup(p.x, p.y - 30, 'MISS', '#9aa3c7');
+}
+
+function resolveBarrier(o, judged){
+  if (o.resolved) return;
+  o.resolved = true;
+  const ducked = judged || S.duckHeld || (now() - S.lastDuckAt < 380);
+  if (ducked){
+    const pts = Math.round(80 * multi());
+    S.hits++; S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo); S.score += pts;
+    o.el.classList.add('ok');
+    sfx.duck(); flash();
+    burst(W / 2, HIT_Y - 20, '#FFAA00', 26);
+    popup(W / 2, HIT_Y - 70, `DUCK! +${pts}`, '#FFAA00');
+    if (S.combo % 5 === 0){ sfx.combo(S.combo); popup(W / 2, HIT_Y - 150, `COMBO ×${S.combo}`, '#FFE14D'); }
+  } else {
+    S.misses++; S.combo = 0;
+    o.el.classList.add('bad');
+    shake(); sfx.fail();
+    popup(W / 2, HIT_Y - 70, '쿵! 머리 맞음', '#FF3B30');
+  }
+}
+
+/* Judge / Mirroring helper: lets spectators score from the mirrored view */
+function judgeHit(){
+  if (!S.running) return;
+  const o = nearest(S.objs.filter(inWindow));
+  if (!o) return;
+  S.judgeUsed = true; landHit(o);
+}
+function judgeMiss(){
+  if (!S.running) return;
+  const o = nearest(S.objs.filter(inWindow));
+  if (!o) return;
+  S.judgeUsed = true; missTarget(o);
+}
+function judgeDuck(){
+  if (!S.running) return;
+  const bars = S.objs.filter(o => o.kind === 'barrier' && !o.resolved && o.d >= 0.6);
+  bars.sort((a, b) => b.d - a.d);
+  if (!bars[0]) return;
+  S.judgeUsed = true; resolveBarrier(bars[0], true);
+}
+
+/* duck (hold) */
+function duckDown(){ S.duckHeld = true; S.lastDuckAt = now(); ui.duck.classList.add('held'); }
+function duckUp(){ S.duckHeld = false; ui.duck.classList.remove('held'); }
+
+/* ===================== FX ===================== */
+function shake(){ appEl.classList.remove('shake'); void appEl.offsetWidth; appEl.classList.add('shake'); }
+function flash(){ appEl.classList.remove('flash'); void appEl.offsetWidth; appEl.classList.add('flash'); setTimeout(() => appEl.classList.remove('flash'), 120); }
+function popup(x, y, text, color){
+  const d = document.createElement('div');
+  d.className = 'pop'; d.textContent = text;
+  d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.color = color;
+  world.appendChild(d);
+  setTimeout(() => d.remove(), 880);
+}
+function burst(x, y, color, n){
+  for (let i = 0; i < n; i++){
+    const a = Math.random() * Math.PI * 2, sp = 200 + Math.random() * 420;
+    parts.push({ x, y, vx:Math.cos(a) * sp, vy:Math.sin(a) * sp - 120, life:0, max:0.5 + Math.random() * 0.45, color, r:2 + Math.random() * 4 });
+  }
+}
+function drawFx(dt){
+  ctx.clearRect(0, 0, W, H);
+  // tunnel guide lines converging on the horizon
+  const t = (HIT_Y - HORIZON) / (H - HORIZON);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1;
+  for (const m of [-1.5, -0.5, 0.5, 1.5]){
+    ctx.beginPath();
+    ctx.moveTo(W / 2, HORIZON);
+    ctx.lineTo(W / 2 + (m * SPACING) / t, H);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = parts.length - 1; i >= 0; i--){
+    const p = parts[i];
+    p.life += dt;
+    if (p.life > p.max){ parts.splice(i, 1); continue; }
+    p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    ctx.globalAlpha = 1 - p.life / p.max;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ===================== SOUND (Web Audio, synthesized) ===================== */
+let AC = null, master = null;
+function audioInit(){
+  if (AC){ if (AC.state === 'suspended') AC.resume(); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  AC = new Ctx();
+  master = AC.createGain();
+  master.gain.value = S.muted ? 0 : 0.55;
+  master.connect(AC.destination);
+}
+function tone(freq, dur, type, vol, slideTo, when){
+  if (!AC) return;
+  const t = AC.currentTime + (when || 0);
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+function noise(dur, vol, freq, type, sweepTo){
+  if (!AC) return;
+  const len = Math.floor(AC.sampleRate * dur);
+  const buf = AC.createBuffer(1, len, AC.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = AC.createBufferSource(); src.buffer = buf;
+  const f = AC.createBiquadFilter(); f.type = type;
+  f.frequency.setValueAtTime(freq, AC.currentTime);
+  if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, AC.currentTime + dur);
+  const g = AC.createGain(); g.gain.value = vol;
+  src.connect(f).connect(g).connect(master);
+  src.start();
+}
+const sfx = {
+  punch(perfect){ noise(0.12, 0.8, 900, 'lowpass'); tone(160, 0.18, 'sine', 0.7, 50); if (perfect) tone(1200, 0.08, 'triangle', 0.25, 1800); },
+  combo(n){ [523, 659, 784, 1046].forEach((f, i) => tone(f * (n >= 20 ? 1.5 : 1), 0.14, 'square', 0.16, null, i * 0.07)); },
+  miss(){ tone(220, 0.3, 'sawtooth', 0.22, 70); },
+  duck(){ noise(0.35, 0.6, 400, 'bandpass', 2400); },
+  fail(){ tone(90, 0.4, 'square', 0.4, 40); noise(0.2, 0.5, 300, 'lowpass'); }
+};
+function toggleMute(){
+  S.muted = !S.muted;
+  if (master) master.gain.setTargetAtTime(S.muted ? 0 : 0.55, AC.currentTime, 0.05);
+  ui.muteBtn.textContent = S.muted ? '🔇 Muted' : '🔊 Sound';
+  ui.muteBtn.setAttribute('aria-pressed', String(S.muted));
+  ui.muteBtn.classList.toggle('on', S.muted);
+}
+function toggleJudge(){
+  S.judge = !S.judge;
+  ui.judge.style.display = S.judge ? 'flex' : 'none';
+  ui.judgeBtn.textContent = '👁 Judge / Mirroring · ' + (S.judge ? 'ON' : 'OFF');
+  ui.judgeBtn.setAttribute('aria-pressed', String(S.judge));
+  ui.judgeBtn.classList.toggle('on', S.judge);
+}
+
+/* ===================== HUD / BANNER ===================== */
+let bannerTimer = null;
+function showBanner(text){
+  ui.banner.textContent = text;
+  ui.banner.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => ui.banner.classList.remove('show'), 1900);
+}
+function hud(left){
+  ui.time.textContent = Math.max(0, Math.ceil(left)) + 's';
+  ui.score.textContent = S.score.toLocaleString('ko-KR');
+  ui.combo.textContent = '×' + S.combo;
+  ui.level.textContent = S.level < 0 ? '대기' : LEVELS[S.level].name;
+  const att = S.hits + S.misses;
+  ui.acc.textContent = att ? Math.round(S.hits / att * 100) + '%' : '--';
+  ui.timebar.style.transform = 'scaleX(' + Math.max(0, left / ROUND) + ')';
+}
+
+/* ===================== GAME FLOW ===================== */
+function reset(){
+  clearTimeout(countTimer);
+  S.running = false; S.t = 0; S.score = 0; S.combo = 0; S.maxCombo = 0;
+  S.hits = 0; S.misses = 0; S.perfects = 0; S.spawnAcc = 0.4; S.level = -1;
+  S.duckHeld = false; S.judgeUsed = false;
+  duckUp();
+  world.innerHTML = '';
+  S.objs.length = 0; parts.length = 0;
+  hud(ROUND);
+}
+function beginCountdown(){
+  audioInit();
+  hide(ui.start); hide(ui.end);
+  reset();
+  const seq = ['3', '2', '1', 'GO!'];
+  let i = 0;
+  show(ui.count);
+  const step = () => {
+    if (i < seq.length){
+      ui.count.textContent = seq[i];
+      ui.count.classList.remove('pop'); void ui.count.offsetWidth; ui.count.classList.add('pop');
+      i++;
+      countTimer = setTimeout(step, 720);
+    } else {
+      hide(ui.count);
+      S.running = true; S.t = 0; last = now();
+      showBanner('START!');
+    }
+  };
+  step();
+}
+function endGame(){
+  S.running = false; duckUp();
+  world.innerHTML = ''; S.objs.length = 0;
+  const att = S.hits + S.misses;
+  const acc = att ? Math.round(S.hits / att * 100) : 0;
+  const relief = Math.min(100, Math.round(acc * 0.7 + Math.min(S.maxCombo, 15) * 2));
+  let badge, title, body, cls;
+  if (acc >= 75 && S.score >= 1500){
+    cls = 'fire'; badge = '🔥 스트레스 완전 방출!';
+    title = '과제·실습·시험 전부 한 방에 KO!';
+    body = '오늘도 고생 많았어요, 간호학도! 긴 실습과 시험 사이에 이렇게 신나게 웃었다면 충분히 잘한 거예요.';
+  } else if (acc >= 50){
+    cls = 'mid'; badge = '💪 에너지 충전 완료';
+    title = '긴장 풀린 한 판 성공!';
+    body = '근무와 과제 사이, 잠깐이라도 어깨 힘을 뺐다면 이 게임은 임무 완료예요.';
+  } else {
+    cls = 'calm'; badge = '🧘 괜찮아요, 쉬어가는 것도 실력이에요';
+    title = '오늘 하루도 버텨낸 당신';
+    body = '잠깐 어깨 힘 빼고 숨을 크게 한 번 쉬어 보세요. 다음 판은 더 가볍게!';
+  }
+  const rb = $('#reliefBadge');
+  rb.className = 'relief ' + cls; rb.textContent = badge;
+  $('#endTitle').textContent = title;
+  $('#endBody').textContent = body;
+  $('#oScore').textContent = S.score.toLocaleString('ko-KR');
+  $('#oCombo').textContent = '×' + S.maxCombo;
+  $('#oAcc').textContent = acc + '%';
+  $('#oPerf').textContent = S.perfects;
+  $('#reliefIdx').textContent = `스트레스 해소 지수 ${relief} / 100`;
+  $('#judgeNote').textContent = S.judgeUsed ? '※ 심판(Judge/Mirroring) 보조 사용 기록이 있습니다.' : '';
+  hud(0);
+  show(ui.end);
+}
+
+/* ===================== LOOP ===================== */
+function update(dt){
+  S.t += dt;
+  const left = ROUND - S.t;
+  if (left <= 0){ endGame(); return; }
+
+  const li = S.t < 20 ? 0 : (S.t < 40 ? 1 : 2);   // 3 speed stages
+  if (li !== S.level){ S.level = li; showBanner(LEVELS[li].name); }
+  const L = LEVELS[li];
+
+  S.spawnAcc += dt;
+  if (S.spawnAcc >= L.interval){ S.spawnAcc = 0; spawn(L); }
+
+  for (const o of S.objs) o.d += L.speed * dt;
+
+  for (const o of S.objs.slice()){
+    if (o.dead) continue;
+    if (o.kind === 'target'){
+      if (o.d > WIN_MAX) missTarget(o);
+    } else {
+      if (!o.resolved && o.d >= 1) resolveBarrier(o, false);
+      if (o.d > 1.3) removeObj(o);
+    }
+  }
+  for (const o of S.objs) render(o);
+  hud(left);
+}
+
+function loop(t){
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  if (S.running && !S.paused) update(dt);
+  drawFx(dt);
+  requestAnimationFrame(loop);
+}
+
+/* ===================== INPUT ===================== */
+const flashPad = el => { el.classList.add('active'); setTimeout(() => el.classList.remove('active'), 120); };
+
+stage.addEventListener('pointerdown', e => {
+  if (!S.running) return;
+  punch(sideHand(e.clientX));
+});
+ui.padL.addEventListener('pointerdown', e => { e.preventDefault(); flashPad(ui.padL); punch('L'); });
+ui.padR.addEventListener('pointerdown', e => { e.preventDefault(); flashPad(ui.padR); punch('R'); });
+ui.duck.addEventListener('pointerdown', e => { e.preventDefault(); duckDown(); });
+['pointerup','pointerleave','pointercancel'].forEach(ev => ui.duck.addEventListener(ev, duckUp));
+
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'a' || e.key === 'ArrowLeft'){ e.preventDefault(); if (!e.repeat){ flashPad(ui.padL); punch('L'); } }
+  else if (k === 'd' || e.key === 'ArrowRight'){ e.preventDefault(); if (!e.repeat){ flashPad(ui.padR); punch('R'); } }
+  else if (k === 's' || e.key === 'ArrowDown'){ e.preventDefault(); if (!e.repeat) duckDown(); }
+  else if (k === 'j' && !e.repeat) toggleJudge();
+  else if (k === 'm' && !e.repeat) toggleMute();
+  else if (e.key === ' ') e.preventDefault();
+});
+addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 's' || e.key === 'ArrowDown') duckUp();
+});
+document.addEventListener('visibilitychange', () => {
+  S.paused = document.hidden;
+  if (document.hidden) duckUp();
+});
+
+$('#startBtn').addEventListener('click', beginCountdown);
+$('#againBtn').addEventListener('click', beginCountdown);
+$('#nextBtn').addEventListener('click', () => {
+  reset();
+  hide(ui.end);
+  show(ui.start);
+});
+ui.judgeBtn.addEventListener('click', toggleJudge);
+ui.muteBtn.addEventListener('click', toggleMute);
+$('#jHit').addEventListener('click', judgeHit);
+$('#jMiss').addEventListener('click', judgeMiss);
+$('#jDuck').addEventListener('click', judgeDuck);
+addEventListener('resize', resize);
+
+/* ===================== INIT ===================== */
+resize();
+hud(ROUND);
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
